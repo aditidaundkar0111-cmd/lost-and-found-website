@@ -5,7 +5,6 @@
     <h1 class="text-3xl font-bold text-indigo-600 mb-6 text-center">
         Manage Reported Items
     </h1>
-
     <!-- Status Filter -->
     <div class="mb-4 flex justify-end">
         <select id="statusFilter"
@@ -16,12 +15,10 @@
             <option value="matched">Matched</option>
         </select>
     </div>
-
     <!-- Inline Message -->
     <div id="adminMessage"
          class="hidden mb-4 p-3 rounded text-sm font-semibold text-center">
     </div>
-
     <!-- Items Table -->
     <div class="overflow-x-auto bg-white rounded shadow">
         <table class="w-full text-left">
@@ -40,131 +37,797 @@
                 <tr data-status="{{ item.status }}" class="border-t">
                     <td class="p-3">
                         {% if item.image %}
-                            <img src="{{ url_for('static', filename='uploads/' + item.image) }}"
-                                 class="h-12 w-12 object-cover rounded">
+                            <img
+                                src="{{ url_for('static', filename='uploads/' + item.image) }}"
+                                class="h-12 w-12 object-cover rounded"
+                            >
                         {% else %}
                             <span class="text-2xl">📦</span>
                         {% endif %}
                     </td>
-                    <td class="p-3 font-semibold">{{ item.name }}</td>
-                    <td class="p-3">{{ item.category }}</td>
-                    <td class="p-3">{{ item.location }}</td>
-                    <td class="p-3 capitalize">{{ item.status }}</td>
+                    <td class="p-3 font-semibold">
+                        {{ item.item_name }}
+                    </td>
+                    <td class="p-3">
+                        {{ item.category }}
+                    </td>
+                    <td class="p-3">
+                        {{ item.location }}
+                    </td>
+                    <td class="p-3 capitalize">
+                        {{ item.status }}
+                    </td>
                     <td class="p-3 space-x-2">
                         {% if item.status == 'pending' %}
-                            <button onclick="verifyItem('{{ item.id }}')"
+                            <button
+                                onclick="verifyItem('{{ item.id }}')"
                                 class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700">
                                 Verify
                             </button>
-
-                            <button onclick="rejectItem('{{ item.id }}')"
+                            <button
+                                onclick="rejectItem('{{ item.id }}')"
                                 class="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700">
                                 Reject
                             </button>
-
                         {% elif item.status == 'active' %}
-                            <button onclick="viewMatches('{{ item.id }}')"
+
+                            <button
+                                onclick="viewMatches('{{ item.id }}')"
                                 class="bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700">
                                 🔍 View Matches
                             </button>
 
                         {% elif item.status == 'matched' %}
+
                             <span class="text-blue-600 font-semibold text-sm">
                                 🎉 Matched
                             </span>
-                        {% endif %}                        
+
+                        {% endif %}
+
                     </td>
+
                 </tr>
+
                 {% endfor %}
+
             </tbody>
+
         </table>
+
     </div>
+
 </div>
 
+
+<!-- Match Details Modal -->
+
+<div
+    id="matchModal"
+    class="fixed inset-0 bg-black bg-opacity-60 hidden items-center justify-center z-50"
+>
+
+    <div
+        class="bg-white rounded-xl max-w-4xl w-full p-6 relative overflow-y-auto max-h-[90vh]"
+    >
+
+        <button
+            onclick="closeMatchModal()"
+            class="absolute top-4 right-4 text-gray-500 hover:text-gray-800 text-3xl"
+        >
+            &times;
+        </button>
+
+        <div id="matchModalContent"></div>
+
+    </div>
+
+</div>
+
+
 <script>
-/* ---------- STATUS FILTER ---------- */
-document.getElementById('statusFilter').addEventListener('change', function () {
-    const value = this.value;
-    document.querySelectorAll('#itemsTable tr').forEach(row => {
-        row.style.display =
-            (value === 'all' || row.dataset.status === value) ? '' : 'none';
+
+
+/* =========================================================
+   STATUS FILTER
+========================================================= */
+
+document.getElementById('statusFilter').addEventListener(
+    'change',
+    function () {
+
+        const value = this.value;
+
+        document.querySelectorAll('#itemsTable tr').forEach(row => {
+
+            row.style.display =
+                value === 'all' || row.dataset.status === value
+                    ? ''
+                    : 'none';
+
+        });
+
+    }
+);
+
+
+/* =========================================================
+   CLOSE MATCH MODAL
+========================================================= */
+
+function closeMatchModal() {
+
+    const modal = document.getElementById('matchModal');
+
+    if (modal) {
+
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+
+    }
+
+}
+
+
+/* =========================================================
+   RENDER MATCH MODAL
+========================================================= */
+
+function renderMatchModal(itemId, matches) {
+
+    let html = `
+        <div class="space-y-6">
+
+            <h2 class="text-2xl font-bold text-gray-900">
+                AI Suggested Matches
+            </h2>
+
+            <p class="text-gray-600">
+                Choose a recommendation to confirm or submit feedback.
+            </p>
+    `;
+
+
+    matches.forEach((match, index) => {
+
+        html += `
+
+        <div class="border rounded-xl p-4 bg-gray-50">
+
+            <div class="flex flex-col md:flex-row gap-4">
+
+                <div class="w-full md:w-32">
+
+                    ${
+                        match.image
+
+                        ? `
+                            <img
+                                src="/static/uploads/${match.image}"
+                                class="w-full h-28 object-cover rounded"
+                            />
+                          `
+
+                        : `
+                            <div
+                                class="w-full h-28 bg-gray-200 rounded flex items-center justify-center text-4xl"
+                            >
+                                📦
+                            </div>
+                          `
+                    }
+
+                </div>
+
+
+                <div class="flex-1">
+
+                    <div class="flex justify-between items-start gap-3">
+
+                        <div>
+
+                            <h3 class="text-xl font-semibold text-gray-900">
+                                ${match.name}
+                            </h3>
+
+                            <p class="text-sm text-gray-600">
+                                ${match.category} • ${match.location}
+                            </p>
+
+                            <p class="text-sm text-gray-600">
+                                Owner:
+                                ${match.owner?.name || 'Unknown'}
+                                (${match.owner?.email || 'No email'})
+                            </p>
+
+                        </div>
+
+
+                        <div class="text-right">
+
+                            <span class="text-lg font-bold text-indigo-700">
+                                ${match.score}%
+                            </span>
+
+                            <p class="text-xs text-gray-500">
+                                Confidence
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- MATCH COMPONENTS -->
+
+                    <div class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+
+                        <div class="bg-white rounded-lg p-3 border">
+
+                            <p class="text-gray-500">
+                                Semantic
+                            </p>
+
+                            <p class="font-semibold text-gray-900">
+                                ${match.components.semantic}%
+                            </p>
+
+                        </div>
+
+
+                        <div class="bg-white rounded-lg p-3 border">
+
+                            <p class="text-gray-500">
+                                Location
+                            </p>
+
+                            <p class="font-semibold text-gray-900">
+                                ${match.components.location}%
+                            </p>
+
+                        </div>
+
+
+                        <div class="bg-white rounded-lg p-3 border">
+
+                            <p class="text-gray-500">
+                                Category
+                            </p>
+
+                            <p class="font-semibold text-gray-900">
+                                ${match.components.category}%
+                            </p>
+
+                        </div>
+
+
+                        <div class="bg-white rounded-lg p-3 border">
+
+                            <p class="text-gray-500">
+                                Color
+                            </p>
+
+                            <p class="font-semibold text-gray-900">
+                                ${match.components.color}%
+                            </p>
+
+                        </div>
+
+
+                        <div class="bg-white rounded-lg p-3 border">
+
+                            <p class="text-gray-500">
+                                Image similarity
+                            </p>
+
+                            <p class="font-semibold text-gray-900">
+                                ${match.components.image}%
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- EXPLANATION -->
+
+                    <div class="mt-4">
+
+                        <p class="text-sm text-gray-600 font-semibold">
+                            Explanation
+                        </p>
+
+                        <ul class="list-disc list-inside text-sm text-gray-700">
+
+                            ${
+                                (match.explanation || [])
+                                    .map(line => `<li>${line}</li>`)
+                                    .join('')
+                            }
+
+                        </ul>
+
+                    </div>
+
+
+                    <!-- ACTIONS -->
+
+                    <div class="mt-4 flex flex-wrap gap-2">
+
+                        <button
+                            onclick="confirmMatch(
+                                ${itemId},
+                                ${match.item_id},
+                                ${match.score}
+                            )"
+                            class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
+                        >
+                            Confirm Match
+                        </button>
+
+
+                        <button
+                            onclick="submitFeedback(
+                                ${itemId},
+                                ${match.item_id},
+                                false,
+                                ${match.score}
+                            )"
+                            class="bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700"
+                        >
+                            Not a Match
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        `;
+
     });
-});
 
-/* ---------- VERIFY ITEM ---------- */
-function verifyItem(itemId) {
-    fetch(`/api/admin/verify/${itemId}`, { method: 'POST' })
-        .then(res => res.json())
-        .then(data => {
-            showMessage(data.message, data.success);
-            if (data.success) location.reload();
-        });
+
+    html += '</div>';
+
+
+    document.getElementById('matchModalContent').innerHTML = html;
+
+
+    const modal = document.getElementById('matchModal');
+
+
+    modal.classList.remove('hidden');
+
+    modal.classList.add('flex');
+
 }
 
-/* ---------- REJECT ITEM ---------- */
-function rejectItem(itemId) {
-    fetch(`/api/admin/reject/${itemId}`, { method: 'POST' })
-        .then(res => res.json())
-        .then(data => {
-            showMessage(data.message, data.success);
-            if (data.success) location.reload();
-        });
-}
 
-/* ---------- VIEW AI MATCHES ---------- */
+/* =========================================================
+   VIEW AI MATCHES
+========================================================= */
+
 function viewMatches(itemId) {
+
     fetch(`/api/admin/matches/${itemId}`)
-        .then(res => res.json())
-        .then(matches => {
-            if (!matches || matches.length === 0) {
-                alert("No AI matches found for this item.");
-                return;
+
+        .then(res => {
+
+            if (!res.ok) {
+                throw new Error(
+                    `Server returned ${res.status}`
+                );
             }
 
-            let text = "AI Suggested Matches:\n\n";
-            matches.forEach((m, i) => {
-                text += `${i + 1}. ${m.name} | ${m.location} | ${m.score}%\n`;
-            });
+            return res.json();
 
-            const choice = prompt(
-                text + "\nEnter match number to CONFIRM (or Cancel):"
+        })
+
+        .then(data => {
+
+            console.log('AI Match Response:', data);
+
+
+            if (!data.success) {
+
+                showMessage(
+                    data.message || 'Unable to find matches.',
+                    false
+                );
+
+                return;
+
+            }
+
+
+            const matches = data.matches || [];
+
+
+            if (matches.length === 0) {
+
+                showMessage(
+                    'No AI matches found for this item.',
+                    false
+                );
+
+                return;
+
+            }
+
+
+            renderMatchModal(
+                itemId,
+                matches
             );
 
-            if (!choice) return;
+        })
 
-            const index = parseInt(choice) - 1;
-            if (index < 0 || index >= matches.length) {
-                alert("Invalid choice");
-                return;
-            }
+        .catch(error => {
 
-            confirmMatch(itemId, matches[index].item_id);
+            console.error(
+                'Error loading AI matches:',
+                error
+            );
+
+            showMessage(
+                'Failed to load AI matches.',
+                false
+            );
+
         });
+
 }
 
-/* ---------- CONFIRM MATCH (EMAIL SENT HERE) ---------- */
-function confirmMatch(itemId, matchId) {
-    fetch(`/api/admin/confirm-match/${itemId}/${matchId}`, {
-        method: 'POST'
-    })
+
+/* =========================================================
+   CONFIRM MATCH
+========================================================= */
+
+function confirmMatch(
+    itemId,
+    matchId,
+    score
+) {
+
+    fetch(
+        `/api/admin/confirm-match/${itemId}/${matchId}`,
+        {
+            method: 'POST'
+        }
+    )
+
     .then(res => res.json())
+
     .then(data => {
-        showMessage(data.message, data.success);
-        if (data.success) location.reload();
+
+        if (data.success) {
+
+            submitFeedback(
+                itemId,
+                matchId,
+                true,
+                score,
+                'Confirmed by admin'
+            );
+
+
+            showMessage(
+                data.message,
+                true
+            );
+
+
+            setTimeout(() => {
+
+                location.reload();
+
+            }, 1200);
+
+
+        } else {
+
+            showMessage(
+                data.message ||
+                'Unable to confirm match.',
+                false
+            );
+
+        }
+
+    })
+
+    .catch(error => {
+
+        console.error(
+            'Match confirmation error:',
+            error
+        );
+
+
+        showMessage(
+            'Failed to confirm match.',
+            false
+        );
+
+    });
+
+}
+
+
+/* =========================================================
+   SUBMIT FEEDBACK
+========================================================= */
+function submitFeedback(
+    itemId,
+    matchId,
+    accepted,
+    score,
+    reason = ''
+) {
+
+    const feedback = {
+        item_id: itemId,
+        match_id: matchId,
+        accepted: accepted,
+        score: score,
+        reason: reason
+    };
+
+    fetch('/api/admin/feedback', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(feedback)
+    })
+
+    .then(res => {
+
+        if (!res.ok) {
+            throw new Error(`Server returned ${res.status}`);
+        }
+
+        return res.json();
+    })
+
+    .then(data => {
+
+        console.log('Feedback Response:', data);
+
+        if (!data.success) {
+
+            alert(
+                data.message ||
+                'Failed to record feedback.'
+            );
+            return;
+        }
+        if (!accepted) {
+            // Close the AI match modal first
+            closeMatchModal();
+            // Show confirmation message
+            showMessage(
+                'Feedback recorded: Not a Match.',
+                true
+            );
+        }
+    })
+    .catch(error => {
+
+        console.error(
+            'Feedback error:',
+            error
+        );
+
+        if (!accepted) {
+
+            closeMatchModal();
+
+            showMessage(
+                'Failed to submit feedback.',
+                false
+            );
+
+        }
+
     });
 }
+/* =========================================================
+   VERIFY ITEM
+========================================================= */
 
-/* ---------- MESSAGE HANDLER ---------- */
-function showMessage(text, success) {
-    const msg = document.getElementById('adminMessage');
-    msg.className = 'mb-4 p-3 rounded text-sm font-semibold text-center';
-    msg.classList.add(
-        success ? 'bg-green-100 text-green-700'
-                : 'bg-red-100 text-red-700'
-    );
-    msg.textContent = text;
-    msg.classList.remove('hidden');
+function verifyItem(itemId) {
+
+    fetch(
+        `/api/admin/verify/${itemId}`,
+        {
+            method: 'POST'
+        }
+    )
+    .then(res => res.json())
+
+    .then(data => {
+
+        showMessage(
+            data.message,
+            data.success
+        );
+
+
+        if (data.success) {
+
+            setTimeout(() => {
+
+                location.reload();
+
+            }, 1000);
+
+        }
+
+    })
+
+    .catch(error => {
+
+        console.error(
+            'Verification error:',
+            error
+        );
+        showMessage(
+            'Failed to verify item.',
+            false
+        );
+    });
 }
+/* =========================================================
+   REJECT ITEM
+========================================================= */
+
+function rejectItem(itemId) {
+
+    if (
+        !confirm(
+            'Are you sure you want to reject this item?'
+        )
+    ) {
+        return;
+    }
+
+
+    fetch(
+        `/api/admin/reject/${itemId}`,
+        {
+            method: 'POST'
+        }
+    )
+
+    .then(res => res.json())
+
+    .then(data => {
+
+        showMessage(
+            data.message,
+            data.success
+        );
+
+
+        if (data.success) {
+
+            setTimeout(() => {
+
+                location.reload();
+
+            }, 1000);
+
+        }
+
+    })
+
+    .catch(error => {
+
+        console.error(
+            'Reject error:',
+            error
+        );
+
+
+        showMessage(
+            'Failed to reject item.',
+            false
+        );
+
+    });
+
+}
+
+
+/* =========================================================
+   SHOW MESSAGE
+   FIXED VERSION
+========================================================= */
+
+function showMessage(
+    text,
+    success
+) {
+
+    const msg =
+        document.getElementById(
+            'adminMessage'
+        );
+
+
+    if (!msg) {
+        return;
+    }
+
+
+    /*
+       Reset classes completely.
+       This prevents old success/error
+       styles from remaining.
+    */
+
+    msg.className =
+        'mb-4 p-3 rounded text-sm font-semibold text-center';
+
+
+    /*
+       IMPORTANT:
+       classList.add() receives individual
+       class names, NOT a string containing spaces.
+    */
+
+    if (success) {
+
+        msg.classList.add(
+            'bg-green-100',
+            'text-green-700'
+        );
+
+    } else {
+
+        msg.classList.add(
+            'bg-red-100',
+            'text-red-700'
+        );
+
+    }
+
+
+    msg.textContent =
+        text || 'Operation completed.';
+
+
+    msg.classList.remove(
+        'hidden'
+    );
+
+}
+
+
+/* =========================================================
+   OPTIONAL: CLOSE MODAL WHEN CLICKING OUTSIDE
+========================================================= */
+
+document
+    .getElementById('matchModal')
+    .addEventListener(
+        'click',
+        function (event) {
+
+            if (event.target === this) {
+
+                closeMatchModal();
+
+            }
+
+        }
+    );
+
 </script>
 
 {% endblock %}

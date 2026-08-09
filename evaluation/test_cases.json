@@ -1,0 +1,87 @@
+[
+    {
+        "lost": {
+            "name": "Black iPhone 13",
+            "category": "Electronics",
+            "color": "Black",
+            "description": "Black iPhone 13 with transparent case",
+            "location": "VIT Pune Library"
+        },
+        "found": {
+            "name": "Black iPhone",
+            "category": "Electronics",
+            "color": "Black",
+            "description": "Black Apple iPhone found near library",
+            "location": "VIT Pune Library"
+        },
+        "is_match": true
+    },
+    {
+        "lost": {
+            "name": "Blue Nike Backpack",
+            "category": "Bags",
+            "color": "Blue",
+            "description": "Blue Nike backpack with white logo",
+            "location": "College Canteen"
+        },
+        "found": {
+            "name": "Blue Backpack",
+            "category": "Bags",
+            "color": "Blue",
+            "description": "Blue backpack with Nike logo",
+            "location": "College Canteen"
+        },
+        "is_match": true
+    },
+    {
+        "lost": {
+            "name": "Brown Leather Wallet",
+            "category": "Wallet",
+            "color": "Brown",
+            "description": "Small brown leather wallet",
+            "location": "VIT Pune Auditorium"
+        },
+        "found": {
+            "name": "Black Wallet",
+            "category": "Wallet",
+            "color": "Black",
+            "description": "Black synthetic wallet",
+            "location": "Hostel Canteen"
+        },
+        "is_match": false
+    },
+    {
+        "lost": {
+            "name": "Silver Water Bottle",
+            "category": "Bottle",
+            "color": "Silver",
+            "description": "Steel water bottle with black cap",
+            "location": "Computer Lab"
+        },
+        "found": {
+            "name": "Red Backpack",
+            "category": "Bags",
+            "color": "Red",
+            "description": "Large red college backpack",
+            "location": "Sports Ground"
+        },
+        "is_match": false
+    },
+    {
+        "lost": {
+            "name": "White AirPods Case",
+            "category": "Electronics",
+            "color": "White",
+            "description": "Small white AirPods charging case",
+            "location": "Library"
+        },
+        "found": {
+            "name": "White Earbuds Case",
+            "category": "Electronics",
+            "color": "White",
+            "description": "White wireless earbuds charging case",
+            "location": "Library"
+        },
+        "is_match": true
+    }
+]

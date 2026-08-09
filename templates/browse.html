@@ -30,8 +30,12 @@
     <div id="itemsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8">
         {% for item in items %}
         <div class="item-card bg-white rounded-xl shadow hover:shadow-lg transition overflow-hidden"
-             data-name="{{ item.name | lower }}"
-             data-type="{{ item.type }}">
+            data-id="{{ item.id }}"
+            data-name="{{ item.item_name | e }}"
+            data-type="{{ item.type }}"
+            data-description="{{ item.description | e }}"
+            data-category="{{ item.category | e }}"
+            data-location="{{ item.location | e }}">       
 
             {% if item.image %}
             <div class="w-full h-40 bg-gray-100 flex items-center justify-center cursor-pointer"
@@ -60,7 +64,7 @@
                     </span>
                 </div>
 
-                <h3 class="font-bold text-lg mt-3">{{ item.name }}</h3>
+                <h3 class="font-bold text-lg mt-3">{{ item.item_name }}</h3>
                 <p class="text-sm text-gray-500 mt-2">
                     📍 {{ item.location }}
                 </p>
@@ -115,15 +119,25 @@
 </div>
 
 <script>
-const itemsData = {{ items | tojson }} || [];
 
 /* VIEW DETAILS */
 function viewDetails(itemId) {
-    const item = itemsData.find(i => String(i.id) === String(itemId));
-    if (!item) {
+
+    const card = document.querySelector(
+        `.item-card[data-id="${itemId}"]`
+    );
+
+    if (!card) {
         console.error('Item not found:', itemId);
         return;
     }
+
+    const name = card.dataset.name || '';
+    const type = card.dataset.type || '';
+    const description = card.dataset.description || '';
+    const category = card.dataset.category || '';
+    const location = card.dataset.location || '';
+
     const nameEl = document.getElementById('detailName');
     const descEl = document.getElementById('detailDesc');
     const catEl = document.getElementById('detailCategory');
@@ -131,19 +145,42 @@ function viewDetails(itemId) {
     const badge = document.getElementById('detailType');
     const modal = document.getElementById('detailModal');
 
-    if (nameEl) nameEl.textContent = item.name || '';
-    if (descEl) descEl.textContent = item.description || '';
-    if (catEl) catEl.textContent = item.category || '';
-    if (locEl) locEl.textContent = item.location || '';
-    if (badge) {
-        const t = (item.type || '').toLowerCase();
-        badge.textContent = (t || '').toUpperCase();
-        badge.className = t === 'lost'
-            ? 'inline-block mt-2 text-xs px-3 py-1 rounded-full bg-red-100 text-red-600'
-            : 'inline-block mt-2 text-xs px-3 py-1 rounded-full bg-green-100 text-green-600';
+    if (nameEl) {
+        nameEl.textContent = name;
     }
+
+    if (descEl) {
+        descEl.textContent = description;
+    }
+
+    if (catEl) {
+        catEl.textContent = category;
+    }
+
+    if (locEl) {
+        locEl.textContent = location;
+    }
+
+    if (badge) {
+
+        badge.textContent = type.toUpperCase();
+
+        if (type.toLowerCase() === 'lost') {
+
+            badge.className =
+                'inline-block mt-2 text-xs px-3 py-1 rounded-full bg-red-100 text-red-600';
+
+        } else {
+
+            badge.className =
+                'inline-block mt-2 text-xs px-3 py-1 rounded-full bg-green-100 text-green-600';
+        }
+    }
+
     if (modal) {
+
         modal.classList.remove('hidden');
+
         modal.classList.add('flex');
     }
 }

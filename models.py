@@ -1,0 +1,219 @@
+from database import db
+from datetime import datetime
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    name = db.Column(
+        db.String(100),
+        nullable=False
+    )
+
+    email = db.Column(
+        db.String(120),
+        unique=True,
+        nullable=False
+    )
+
+    password = db.Column(
+        db.String(255),
+        nullable=False
+    )
+
+    # Admin role
+    is_admin = db.Column(
+        db.Boolean,
+        default=False,
+        nullable=False
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+
+class Item(db.Model):
+    __tablename__ = "items"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=False
+    )
+
+    item_name = db.Column(
+        db.String(100),
+        nullable=False
+    )
+
+    category = db.Column(
+        db.String(50),
+        nullable=False
+    )
+
+    type = db.Column(
+        db.String(20),
+        nullable=False
+    )
+
+    color = db.Column(
+        db.String(50)
+    )
+
+    description = db.Column(
+        db.Text
+    )
+
+    location = db.Column(
+        db.String(100)
+    )
+
+    image = db.Column(
+        db.String(255)
+    )
+
+    image_hash = db.Column(
+        db.String(64)
+    )
+
+    status = db.Column(
+        db.String(20),
+        default="pending"
+    )
+
+    reported_date = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+
+class Report(db.Model):
+    __tablename__ = "reports"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    name = db.Column(
+        db.String(100)
+    )
+
+    email = db.Column(
+        db.String(120)
+    )
+
+    subject = db.Column(
+        db.String(255)
+    )
+
+    message = db.Column(
+        db.Text
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+
+class ItemEmbedding(db.Model):
+    __tablename__ = "item_embeddings"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    item_id = db.Column(
+        db.Integer,
+        db.ForeignKey("items.id"),
+        nullable=False,
+        unique=True
+    )
+
+    embedding = db.Column(
+        db.LargeBinary,
+        nullable=False
+    )
+
+    model_name = db.Column(
+        db.String(100),
+        nullable=False,
+        default="all-MiniLM-L6-v2"
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+    item = db.relationship(
+        "Item",
+        backref=db.backref(
+            "embedding_record",
+            uselist=False
+        )
+    )
+
+
+class MatchFeedback(db.Model):
+    __tablename__ = "match_feedback"
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
+
+    item_a_id = db.Column(
+        db.Integer,
+        db.ForeignKey("items.id"),
+        nullable=False
+    )
+
+    item_b_id = db.Column(
+        db.Integer,
+        db.ForeignKey("items.id"),
+        nullable=False
+    )
+
+    admin_email = db.Column(
+        db.String(120)
+    )
+
+    accepted = db.Column(
+        db.Boolean,
+        nullable=False
+    )
+
+    score = db.Column(
+        db.Float
+    )
+
+    reason = db.Column(
+        db.String(255)
+    )
+
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+    item_a = db.relationship(
+        "Item",
+        foreign_keys=[item_a_id]
+    )
+
+    item_b = db.relationship(
+        "Item",
+        foreign_keys=[item_b_id]
+    )

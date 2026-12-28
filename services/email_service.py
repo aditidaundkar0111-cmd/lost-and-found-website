@@ -1,5 +1,6 @@
 import os
 import smtplib
+import logging
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
@@ -10,10 +11,11 @@ load_dotenv(dotenv_path=env_path, override=False)
 
 EMAIL_ADDRESS = os.getenv('EMAIL_ADDRESS')
 EMAIL_PASSWORD = os.getenv('EMAIL_PASSWORD')
+logger = logging.getLogger(__name__)
 
 def send_email(to_email, subject, message):
     if not EMAIL_ADDRESS or not EMAIL_PASSWORD:
-        print('Email credentials not configured; skipping send_email')
+        logger.info('Email credentials are not configured; skipping delivery.')
         return False
 
     try:
@@ -28,8 +30,8 @@ def send_email(to_email, subject, message):
         server.send_message(msg)
         server.quit()
 
-        print('✅ Email sent to', to_email)
+        logger.info('Email delivery completed.')
         return True
-    except Exception as e:
-        print('❌ Email send failed:', e)
+    except Exception:
+        logger.exception('Email delivery failed.')
         return False

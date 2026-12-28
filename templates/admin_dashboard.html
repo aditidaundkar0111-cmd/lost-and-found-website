@@ -9,7 +9,7 @@
         <div class="bg-white rounded-lg shadow-lg p-8 text-center">
             <h3 class="text-5xl font-bold text-orange-500 mb-2">{{ pending }}</h3>
             <p class="text-gray-600 font-semibold mb-4">Pending Verification</p>
-            <a href="{{ url_for('admin_items') }}"
+            <a href="{{ url_for('main.admin_items') }}"
                class="inline-block bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700">
                 Review Items
             </a>
@@ -51,11 +51,11 @@
     <section class="bg-white rounded-lg shadow-lg p-8 mb-10">
         <h2 class="text-2xl font-bold text-gray-800 mb-6">Quick Actions</h2>
         <div class="flex flex-wrap gap-4">
-            <a href="{{ url_for('admin_items') }}"
+            <a href="{{ url_for('main.admin_items') }}"
                class="bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700">
                 Manage Items
             </a>
-            <a href="{{ url_for('browse') }}"
+            <a href="{{ url_for('main.browse') }}"
                class="bg-purple-600 text-white px-6 py-3 rounded-lg hover:bg-purple-700">
                 View Published Items
             </a>

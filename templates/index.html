@@ -7,13 +7,13 @@
         <p class="text-xl md:text-2xl mb-8 opacity-90">We help reunite lost items with their owners using AI-powered matching</p>
         {% if not session.user_email %}
             <div class="flex flex-col md:flex-row gap-4 justify-center">
-                <a href="{{ url_for('register') }}" class="bg-white text-indigo-600 px-8 py-3 rounded-lg font-bold hover:bg-gray-100 transition transform hover:-translate-y-1">Register Now</a>
-                <a href="{{ url_for('browse') }}" class="border-2 border-white px-8 py-3 rounded-lg font-bold hover:bg-white hover:text-indigo-600 transition transform hover:-translate-y-1">Browse Items</a>
+                <a href="{{ url_for('main.register') }}" class="bg-white text-indigo-600 px-8 py-3 rounded-lg font-bold hover:bg-gray-100 transition transform hover:-translate-y-1">Register Now</a>
+                <a href="{{ url_for('main.browse') }}" class="border-2 border-white px-8 py-3 rounded-lg font-bold hover:bg-white hover:text-indigo-600 transition transform hover:-translate-y-1">Browse Items</a>
             </div>
         {% else %}
             <div class="flex flex-col md:flex-row gap-4 justify-center">
-                <a href="{{ url_for('report') }}" class="bg-white text-indigo-600 px-8 py-3 rounded-lg font-bold hover:bg-gray-100 transition transform hover:-translate-y-1">Report an Item</a>
-                <a href="{{ url_for('browse') }}" class="border-2 border-white px-8 py-3 rounded-lg font-bold hover:bg-white hover:text-indigo-600 transition transform hover:-translate-y-1">Browse Items</a>
+                <a href="{{ url_for('main.report') }}" class="bg-white text-indigo-600 px-8 py-3 rounded-lg font-bold hover:bg-gray-100 transition transform hover:-translate-y-1">Report an Item</a>
+                <a href="{{ url_for('main.browse') }}" class="border-2 border-white px-8 py-3 rounded-lg font-bold hover:bg-white hover:text-indigo-600 transition transform hover:-translate-y-1">Browse Items</a>
             </div>
         {% endif %}
     </div>

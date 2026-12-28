@@ -28,7 +28,7 @@
         </form>
         <div class="flex justify-between items-center mt-4 text-sm">
             <a href="#" class="text-indigo-600 hover:underline">Forgot password?</a>
-            <a href="{{ url_for('register') }}" class="text-indigo-600 hover:underline">
+            <a href="{{ url_for('main.register') }}" class="text-indigo-600 hover:underline">
                 Create account
             </a>
         </div>
@@ -64,7 +64,7 @@ document.getElementById('loginForm').addEventListener('submit', function(e) {
             messageDiv.textContent = data.message;
 
             setTimeout(() => {
-                window.location.href = '{{ url_for("home") }}';
+                window.location.href = '{{ url_for("main.home") }}';
             }, 1000);
         } else {
             messageDiv.classList.add('bg-red-100', 'text-red-700');

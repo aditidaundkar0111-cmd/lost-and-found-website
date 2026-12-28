@@ -112,7 +112,7 @@ document.getElementById('reportForm').addEventListener('submit', function (e) {
             messageDiv.classList.add('bg-green-100', 'text-green-700');
             messageDiv.textContent = data.message;
             setTimeout(() => {
-                window.location.href = '{{ url_for("home") }}';
+                window.location.href = '{{ url_for("main.home") }}';
             }, 1500);
         } else {
             messageDiv.classList.add('bg-red-100', 'text-red-700');

@@ -1,75 +1,62 @@
-# 🔍 AI-Powered Campus Lost & Found System
+# Campus Lost & Found
 
-An intelligent web-based Lost & Found platform designed for campus environments. 
-The system combines centralized item management, administrator verification, 
-semantic similarity, contextual matching, image similarity, explainable AI 
-recommendations, and human-in-the-loop decision making.
+Flask application for reporting campus items, administrator verification, and AI-assisted lost/found recommendations. AI results are suggestions only; administrators make final match decisions.
 
-## 📌 Project Overview
+## Requirements
 
-Traditional campus Lost & Found processes rely heavily on manual reporting,
-searching and verification. This system provides a centralized platform where
-users can report lost or found items and administrators can verify submissions
-and review AI-generated match recommendations.
+- Python 3.11 or 3.12 recommended. The pinned Sentence Transformers/PyTorch dependency stack may not support the newest Python release immediately.
+- SQLite is the default local database. MySQL is optional.
 
-The AI system does not automatically declare a match. It only recommends
-potential matches to an administrator, who makes the final decision.
+## Setup (PowerShell)
 
-## ✨ Key Features
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
 
-### User Features
+Edit `.env` and set a long random `SECRET_KEY`. For production set `APP_ENV=production` and serve behind HTTPS; this makes a strong secret mandatory and enables secure session cookies by default. For local HTTP development, keep `SESSION_COOKIE_SECURE=false`. The default database is created at `instance/lost_found.db`; no database file is replaced or deleted by startup.
 
-- User registration and login
-- Report lost items
-- Report found items
-- Image upload
-- Browse verified items
-- Search and filter items
-- View personal reported items
-- Contact support
-- Email notification after confirmed matching
+## Database configuration
 
-### Administrator Features
+SQLite requires no additional variables. The default path is repository-local `instance/lost_found.db`. Override it with `DATABASE_URL=sqlite:///path/to/file.db` if needed.
 
-- Secure administrator authentication
-- Dashboard with system statistics
-- Review reported items
-- Verify or reject submissions
-- View AI-generated match recommendations
-- View similarity components
-- View explanations for AI recommendations
-- Confirm valid matches
-- Reject incorrect AI recommendations
-- Record administrator feedback
-- Trigger email notifications to involved users
+MySQL can be configured with all of `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_NAME`, or with `DATABASE_URL`. Partial `DB_*` configuration fails clearly. Credentials in the component settings are passed through SQLAlchemy's URL builder.
 
-## 🤖 AI Matching System
+## Migrations and existing databases
 
-The system uses a multi-factor matching approach.
+The application no longer calls `create_all()` on import. For a new database, apply the checked-in migration:
 
-Potential matches are generated using:
+```powershell
+flask --app app db upgrade
+```
 
-1. Item-name similarity
-2. Semantic similarity using `all-MiniLM-L6-v2`
-3. Category similarity
-4. Location similarity
-5. Color similarity
-6. Image perceptual similarity
+For a pre-existing database, **back it up first**. If its schema is already exactly the schema represented by the initial migration, mark that baseline as applied without changing tables or records:
 
-### Matching Weights
+```powershell
+flask --app app db stamp head
+```
 
-| Feature | Weight |
-|---|---:|
-| Item Name | 20% |
-| Semantic Similarity | 40% |
-| Category | 15% |
-| Location | 10% |
-| Color | 10% |
-| Image Similarity | 5% |
-| **Total** | **100%** |
+If the existing schema differs, do not stamp or run an upgrade blindly. Compare it with the migration, create a reviewed migration path, and test the upgrade on a copy of the database first. Future schema changes use `flask --app app db migrate -m "describe change"`, review the generated migration, then `flask --app app db upgrade`.
 
-Only opposite item types are compared:
+## Start the application
 
-```text
-Lost → Found
-Found → Lost
+```powershell
+flask --app app run
+```
+
+The embedding model is loaded on first embedding generation, not at import time. The first report that needs an embedding may take longer while the model initializes.
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+Tests use a temporary SQLite database and temporary upload directory. They do not use the local development database or the normal upload folder.
+
+## AI recommendation factors
+
+The hybrid matcher combines item name, semantic text embedding, category, location, color, and image perceptual hash. Component weights are validated and normalized. The combined value is a similarity score, not a calibrated probability. No accuracy claim is made without a representative, reproducible evaluation.

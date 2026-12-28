@@ -1,12 +1,11 @@
 import re
 import numpy as np
-import imagehash
 
 from difflib import SequenceMatcher
-from sklearn.metrics.pairwise import cosine_similarity
 
 from database import db
 from models import Item, ItemEmbedding
+from services.embedding_service import EMBEDDING_DIMENSION, MODEL_NAME
 
 
 # ============================================================
@@ -20,7 +19,7 @@ def load_embedding(item_id):
         numpy array or None
     """
     record = ItemEmbedding.query.filter_by(item_id=item_id).first()
-    if not record or not record.embedding:
+    if not record or not record.embedding or record.model_name != MODEL_NAME:
         return None
 
     try:
@@ -29,7 +28,7 @@ def load_embedding(item_id):
             dtype=np.float32
         )
 
-        if embedding.size == 0:
+        if embedding.shape != (EMBEDDING_DIMENSION,) or not np.isfinite(embedding).all():
             return None
 
         return embedding
@@ -139,10 +138,10 @@ def cosine_similarity_score(embedding1, embedding2):
         if embedding1.shape != embedding2.shape:
             return 0.0
 
-        score = cosine_similarity(
-            embedding1.reshape(1, -1),
-            embedding2.reshape(1, -1)
-        )[0][0]
+        denominator = float(np.linalg.norm(embedding1) * np.linalg.norm(embedding2))
+        if denominator == 0:
+            return 0.0
+        score = float(np.dot(embedding1, embedding2) / denominator)
 
         # Embeddings are already normalized.
         # Keep cosine similarity directly in the 0–1 range.
@@ -242,6 +241,7 @@ def _image_similarity(hash1, hash2):
         return 0.0
 
     try:
+        import imagehash
 
         h1 = imagehash.hex_to_hash(
             str(hash1)
@@ -305,6 +305,10 @@ def find_matches(
     It only suggests matches to the administrator.
     """
 
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
+        raise ValueError("threshold must be between 0 and 1")
+    if type(top_k) is not int or not 1 <= top_k <= 100:
+        raise ValueError("top_k must be an integer between 1 and 100")
     # --------------------------------------------------------
     # DEFAULT WEIGHTS
     # --------------------------------------------------------
@@ -319,6 +323,15 @@ def find_matches(
             "color": 0.10,
             "image": 0.05
         }
+    required_weights = {"name", "semantic", "category", "location", "color", "image"}
+    if not isinstance(weights, dict) or set(weights) != required_weights:
+        raise ValueError("weights must contain exactly the six matching factors")
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or value < 0 for value in weights.values()):
+        raise ValueError("weights must be finite nonnegative numbers")
+    total_weight = float(sum(weights.values()))
+    if total_weight <= 0:
+        raise ValueError("at least one matching weight must be positive")
+    weights = {key: value / total_weight for key, value in weights.items()}
 
     # --------------------------------------------------------
     # GET CURRENT ITEM
@@ -335,6 +348,8 @@ def find_matches(
             f"Matching error: item {item_id} not found."
         )
 
+        return []
+    if current_item.status != "active":
         return []
 
     # --------------------------------------------------------
@@ -393,6 +408,11 @@ def find_matches(
     )
 
     results = []
+    candidate_ids = [candidate.id for candidate in candidates]
+    embedding_records = ItemEmbedding.query.filter(
+        ItemEmbedding.item_id.in_(candidate_ids), ItemEmbedding.model_name == MODEL_NAME
+    ).all() if candidate_ids else []
+    embeddings = {record.item_id: record.embedding for record in embedding_records}
 
     # --------------------------------------------------------
     # COMPARE EACH CANDIDATE
@@ -400,9 +420,13 @@ def find_matches(
 
     for candidate in candidates:
 
-        candidate_embedding = load_embedding(
-            candidate.id
-        )
+        raw_embedding = embeddings.get(candidate.id)
+        try:
+            candidate_embedding = np.frombuffer(raw_embedding, dtype=np.float32) if raw_embedding else None
+            if candidate_embedding is not None and (candidate_embedding.shape != (EMBEDDING_DIMENSION,) or not np.isfinite(candidate_embedding).all()):
+                candidate_embedding = None
+        except (TypeError, ValueError):
+            candidate_embedding = None
 
         if candidate_embedding is None:
 

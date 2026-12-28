@@ -1,74 +1,46 @@
-from sentence_transformers import SentenceTransformer
 import numpy as np
-from models import ItemEmbedding
+
 from database import db
-from PIL import Image
-import imagehash
-from pathlib import Path
+from models import ItemEmbedding
+
+MODEL_NAME = "all-MiniLM-L6-v2"
+EMBEDDING_DIMENSION = 384
+_model = None
 
 
-model = SentenceTransformer("all-MiniLM-L6-v2")
+def get_model():
+    global _model
+    if _model is None:
+        from sentence_transformers import SentenceTransformer
+        _model = SentenceTransformer(MODEL_NAME)
+    return _model
 
 
 def build_item_text(item):
+    return (f"Item name: {item.item_name or ''}\nCategory: {item.category or ''}\n"
+            f"Type: {item.type or ''}\nColor: {item.color or ''}\n"
+            f"Description: {item.description or ''}\nLocation: {item.location or ''}")
 
-    return f"""
-    Item name: {item.item_name or ''}
-    Category: {item.category or ''}
-    Type: {item.type or ''}
-    Color: {item.color or ''}
-    Description: {item.description or ''}
-    Location: {item.location or ''}
-    """
 
 def generate_embedding(item):
-    text = build_item_text(item)
-
-    embedding = model.encode(
-        text,
-        normalize_embeddings=True
-    )
-
-    return embedding.astype(np.float32)
+    embedding = np.asarray(get_model().encode(build_item_text(item), normalize_embeddings=True), dtype=np.float32)
+    if embedding.shape != (EMBEDDING_DIMENSION,) or not np.isfinite(embedding).all():
+        raise ValueError("Sentence Transformer returned an invalid embedding.")
+    return embedding
 
 
 def save_embedding(item):
-
+    """Attach the embedding to the caller's transaction; caller commits or rolls back."""
     embedding = generate_embedding(item)
-
-    embedding_record = ItemEmbedding(
-        item_id=item.id,
-        embedding=embedding.tobytes(),
-        model_name="all-MiniLM-L6-v2"
-    )
-
-    db.session.add(embedding_record)
-
-    # Generate image perceptual hash
+    record = ItemEmbedding(item_id=item.id, embedding=embedding.tobytes(), model_name=MODEL_NAME)
+    db.session.add(record)
     if item.image:
-
-        try:
-            project_root = Path(__file__).resolve().parent.parent
-            img_path = project_root / "static" / "uploads" / item.image
-
-            if img_path.exists():
-
-                img = Image.open(img_path)
-
-                # Convert to RGB for consistent hashing
-                img = img.convert("RGB")
-
-                ah = imagehash.average_hash(img)
-
-                item.image_hash = str(ah)
-
-        except Exception as e:
-
-            print(
-                f"⚠️ Image hash generation failed "
-                f"for item {item.id}: {e}"
-            )
-
-    db.session.commit()
-
-    return embedding_record
+        from pathlib import Path
+        import imagehash
+        from PIL import Image
+        from flask import current_app
+        path = Path(current_app.config["UPLOAD_FOLDER"]) / item.image
+        if path.is_file():
+            with Image.open(path) as image:
+                item.image_hash = str(imagehash.average_hash(image.convert("RGB")))
+    return record

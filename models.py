@@ -1,5 +1,6 @@
 from database import db
 from datetime import datetime
+from sqlalchemy import Index
 
 
 class User(db.Model):
@@ -38,6 +39,7 @@ class User(db.Model):
 
 class Item(db.Model):
     __tablename__ = "items"
+    __table_args__ = (Index("ix_items_status_type", "status", "type"),)
 
     id = db.Column(
         db.Integer,
@@ -168,6 +170,7 @@ class ItemEmbedding(db.Model):
 
 class MatchFeedback(db.Model):
     __tablename__ = "match_feedback"
+    __table_args__ = (Index("ix_match_feedback_item_a", "item_a_id"), Index("ix_match_feedback_item_b", "item_b_id"))
 
     id = db.Column(
         db.Integer,

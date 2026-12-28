@@ -11,8 +11,10 @@
             class="border-2 border-gray-300 rounded px-4 py-2 focus:border-indigo-600">
             <option value="all">All</option>
             <option value="pending">Pending</option>
-            <option value="active">Verified</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
             <option value="matched">Matched</option>
+            <option value="resolved">Resolved</option>
         </select>
     </div>
     <!-- Inline Message -->
@@ -38,7 +40,7 @@
                     <td class="p-3">
                         {% if item.image %}
                             <img
-                                src="{{ url_for('static', filename='uploads/' + item.image) }}"
+                                src="{{ url_for('main.item_image', item_id=item.id) }}"
                                 class="h-12 w-12 object-cover rounded"
                             >
                         {% else %}
@@ -62,14 +64,14 @@
                             <button
                                 onclick="verifyItem('{{ item.id }}')"
                                 class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700">
-                                Verify
+                                Approve
                             </button>
                             <button
                                 onclick="rejectItem('{{ item.id }}')"
                                 class="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700">
                                 Reject
                             </button>
-                        {% elif item.status == 'active' %}
+                        {% elif item.status == 'approved' %}
 
                             <button
                                 onclick="viewMatches('{{ item.id }}')"
@@ -83,6 +85,9 @@
                                 🎉 Matched
                             </span>
 
+                        {% endif %}
+                        {% if item.status in ['approved', 'matched'] %}
+                            <button onclick="resolveItem('{{ item.id }}')" class="bg-gray-700 text-white px-3 py-1 rounded hover:bg-gray-800">Resolve</button>
                         {% endif %}
 
                     </td>
@@ -183,9 +188,9 @@ function renderMatchModal(itemId, matches) {
     matches.forEach(match => {
         const card = document.createElement('article');
         card.className = 'border rounded-xl p-4 bg-gray-50 mb-5';
-        if (match.image) {
+        if (match.image_url) {
             const image = document.createElement('img');
-            image.src = `/static/uploads/${encodeURIComponent(match.image)}`;
+            image.src = match.image_url;
             image.alt = `Image of ${match.name || 'suggested item'}`;
             image.className = 'w-32 h-28 object-cover rounded mb-3';
             card.append(image);
@@ -571,6 +576,16 @@ function rejectItem(itemId) {
 
     });
 
+}
+
+function resolveItem(itemId) {
+    fetch(`/api/admin/resolve/${itemId}`, { method: 'POST' })
+        .then(res => res.json())
+        .then(data => {
+            showMessage(data.message, data.success);
+            if (data.success) setTimeout(() => location.reload(), 800);
+        })
+        .catch(() => showMessage('Failed to resolve item.', false));
 }
 
 

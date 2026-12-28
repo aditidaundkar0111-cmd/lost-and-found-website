@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}My Dashboard - Lost & Found{% endblock %}
+{% block content %}
+<main class="max-w-6xl mx-auto px-4 py-10">
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-8">
+        <div><h1 class="text-3xl font-bold text-indigo-600">My Dashboard</h1><p class="text-gray-600 mt-1">Manage your item reports and review their status.</p></div>
+        <a href="{{ url_for('main.report') }}" class="bg-indigo-600 text-white px-5 py-3 rounded-lg">Report an Item</a>
+    </div>
+    {% if items %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {% for item in items %}
+        <article class="bg-white rounded-lg shadow p-5">
+            <div class="flex gap-4">
+                {% if item.image %}<img src="{{ url_for('main.item_image', item_id=item.id) }}" alt="Image of {{ item.item_name }}" class="w-24 h-24 rounded object-cover">
+                {% else %}<div class="w-24 h-24 rounded bg-indigo-100 flex items-center justify-center text-3xl" aria-hidden="true">📦</div>{% endif %}
+                <div class="flex-1 min-w-0">
+                    <h2 class="font-bold text-lg">{{ item.item_name }}</h2>
+                    <p class="text-sm text-gray-600">{{ item.type|capitalize }} · {{ item.category }}</p>
+                    <p class="text-sm text-gray-600">{{ item.location }}</p>
+                    <p class="mt-2 text-sm"><span class="font-semibold">Status:</span> {{ item.status|capitalize }}</p>
+                    {% if item.item_date %}<p class="text-sm text-gray-500">Date: {{ item.item_date.strftime('%b %d, %Y') }}</p>{% endif %}
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-3 mt-4">
+                {% if item.status in ['pending', 'rejected'] %}
+                    <a class="px-4 py-2 rounded bg-indigo-600 text-white" href="{{ url_for('main.edit_item', item_id=item.id) }}">Edit</a>
+                    <form method="post" action="{{ url_for('main.delete_own_item', item_id=item.id) }}" onsubmit="return confirm('Delete this item report?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="px-4 py-2 rounded border border-red-500 text-red-600">Delete</button>
+                    </form>
+                {% else %}
+                    <a class="px-4 py-2 rounded bg-indigo-600 text-white" href="{{ url_for('main.item_detail', item_id=item.id) }}">View Details</a>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <section class="bg-white rounded-lg shadow p-10 text-center"><p class="text-gray-600 mb-4">You have not reported any items yet.</p><a class="text-indigo-600 font-semibold" href="{{ url_for('main.report') }}">Create your first report</a></section>
+    {% endif %}
+</main>
+{% endblock %}

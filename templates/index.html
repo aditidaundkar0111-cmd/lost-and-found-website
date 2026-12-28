@@ -30,7 +30,7 @@
                     {% for item in recent_items %}
                         <div class="bg-white rounded-lg shadow p-5">
                             {% if item.image %}
-                                <img src="{{ url_for('static', filename='uploads/' + item.image) }}" class="h-40 w-full object-cover rounded mb-3">
+                                <img src="{{ url_for('main.item_image', item_id=item.id) }}" alt="Image of {{ item.item_name }}" class="h-40 w-full object-cover rounded mb-3">
                             {% else %}
                                 <div class="h-40 bg-indigo-100 flex items-center justify-center rounded mb-3 text-3xl">📦</div>
                             {% endif %}

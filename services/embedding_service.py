@@ -32,8 +32,13 @@ def generate_embedding(item):
 def save_embedding(item):
     """Attach the embedding to the caller's transaction; caller commits or rolls back."""
     embedding = generate_embedding(item)
-    record = ItemEmbedding(item_id=item.id, embedding=embedding.tobytes(), model_name=MODEL_NAME)
-    db.session.add(record)
+    record = ItemEmbedding.query.filter_by(item_id=item.id).first()
+    if record is None:
+        record = ItemEmbedding(item_id=item.id, embedding=embedding.tobytes(), model_name=MODEL_NAME)
+        db.session.add(record)
+    else:
+        record.embedding = embedding.tobytes()
+        record.model_name = MODEL_NAME
     if item.image:
         from pathlib import Path
         import imagehash

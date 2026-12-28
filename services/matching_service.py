@@ -349,7 +349,7 @@ def find_matches(
         )
 
         return []
-    if current_item.status != "active":
+    if current_item.status != "approved":
         return []
 
     # --------------------------------------------------------
@@ -398,7 +398,7 @@ def find_matches(
 
     candidates = Item.query.filter_by(
         type=opposite_type,
-        status="active"
+        status="approved"
     ).all()
 
     print(

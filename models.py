@@ -1,5 +1,5 @@
 from database import db
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy import Index
 
 
@@ -90,6 +90,12 @@ class Item(db.Model):
     status = db.Column(
         db.String(20),
         default="pending"
+    )
+
+    item_date = db.Column(
+        db.Date,
+        nullable=True,
+        default=date.today
     )
 
     reported_date = db.Column(

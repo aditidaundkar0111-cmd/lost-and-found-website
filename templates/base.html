@@ -45,6 +45,12 @@
                             Report Item
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ url_for('main.user_dashboard') }}"
+                           class="hover:bg-white hover:bg-opacity-20 px-3 py-2 rounded-md transition">
+                            My Dashboard
+                        </a>
+                    </li>
                     <li class="relative group">
                         <a href="#"
                            class="hover:bg-white hover:bg-opacity-20 px-3 py-2 rounded-md transition">
@@ -160,7 +166,7 @@ function showMyItems() {
                 const description = document.createElement('p'); description.className = 'mt-2 text-gray-600';
                 description.textContent = item.description || ''; card.append(description);
                 if (item.image) {
-                    const image = document.createElement('img'); image.src = `/static/uploads/${encodeURIComponent(item.image)}`;
+                    const image = document.createElement('img'); image.src = item.image_url;
                     image.alt = `Image of ${item.name || 'item'}`; image.className = 'mt-3 h-32 w-32 object-cover rounded'; card.append(image);
                 }
                 panel.append(card);

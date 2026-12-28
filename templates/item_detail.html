@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}{{ item.item_name }} - Lost & Found{% endblock %}
+{% block content %}
+<main class="max-w-3xl mx-auto px-4 py-10">
+    <article class="bg-white rounded-xl shadow-lg overflow-hidden">
+        {% if item.image %}<img src="{{ url_for('main.item_image', item_id=item.id) }}" alt="Image of {{ item.item_name }}" class="w-full max-h-96 object-contain bg-gray-100">
+        {% endif %}
+        <div class="p-6 md:p-8">
+            <div class="flex gap-3 items-center mb-3"><span class="px-3 py-1 rounded-full bg-indigo-100 text-indigo-700">{{ item.category }}</span><span class="px-3 py-1 rounded-full {{ 'bg-red-100 text-red-700' if item.type == 'lost' else 'bg-green-100 text-green-700' }}">{{ item.type|capitalize }}</span></div>
+            <h1 class="text-3xl font-bold text-gray-900">{{ item.item_name }}</h1>
+            <p class="mt-4 text-gray-700 whitespace-pre-line">{{ item.description }}</p>
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
+                <div><dt class="font-semibold text-gray-700">Location</dt><dd>{{ item.location }}</dd></div>
+                <div><dt class="font-semibold text-gray-700">Color</dt><dd>{{ item.color or 'Not specified' }}</dd></div>
+                <div><dt class="font-semibold text-gray-700">Date lost or found</dt><dd>{{ item.item_date.strftime('%b %d, %Y') if item.item_date else 'Not provided' }}</dd></div>
+                <div><dt class="font-semibold text-gray-700">Reported</dt><dd>{{ item.reported_date.strftime('%b %d, %Y') if item.reported_date else 'Not available' }}</dd></div>
+            </dl>
+            {% if can_manage and item.status in ['pending', 'rejected'] %}
+            <div class="flex gap-3 mt-7"><a class="px-4 py-2 rounded bg-indigo-600 text-white" href="{{ url_for('main.edit_item', item_id=item.id) }}">Edit Report</a><a class="px-4 py-2 rounded border" href="{{ url_for('main.user_dashboard') }}">Back to Dashboard</a></div>
+            {% elif is_admin and item.status != 'approved' %}<p class="mt-6 text-sm text-gray-500">Status: {{ item.status|capitalize }}</p>{% endif %}
+        </div>
+    </article>
+</main>
+{% endblock %}

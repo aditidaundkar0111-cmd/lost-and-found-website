@@ -3,13 +3,14 @@ import os
 import re
 import secrets
 import uuid
+from datetime import date
 from functools import wraps
 from html import escape
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import (Blueprint, Flask, current_app, jsonify, redirect,
-                   render_template, request, session, url_for)
+from flask import (Blueprint, Flask, abort, current_app, jsonify, redirect,
+                   render_template, request, send_from_directory, session, url_for)
 from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -20,7 +21,7 @@ from config import Config
 from database import db, migrate
 from models import Item, MatchFeedback, Report, User
 from services.email_service import send_email
-from services.item_service import create_item, delete_item
+from services.item_service import create_item, delete_item, update_item, update_status
 from services.matching_service import find_matches
 from services.user_service import create_user, get_user_by_email
 
@@ -28,7 +29,7 @@ bp = Blueprint("main", __name__)
 ALLOWED_FORMATS = {"PNG": "png", "JPEG": "jpg", "GIF": "gif", "WEBP": "webp"}
 MAX_IMAGE_DIMENSION = 6000
 ITEM_TYPES = {"lost", "found"}
-ITEM_STATUSES = {"pending", "active", "matched"}
+ITEM_STATUSES = {"pending", "approved", "rejected", "resolved", "matched"}
 
 
 def _json_error(message, status):
@@ -110,6 +111,16 @@ def save_image(file):
 
 @bp.before_app_request
 def protect_state_changes():
+    if request.path.startswith("/static/uploads/"):
+        filename = request.path.removeprefix("/static/uploads/")
+        if not filename or "/" in filename or "\\" in filename or secure_filename(filename) != filename:
+            abort(404)
+        records = Item.query.filter_by(image=filename).all()
+        if not records:
+            abort(404)
+        user = get_user_by_email(session.get("user_email", "")) if session.get("user_email") else None
+        if not any(item.status == "approved" or (user and (item.user_id == user.id or user.is_admin)) for item in records):
+            abort(404)
     if request.method in {"GET", "HEAD", "OPTIONS", "TRACE"}:
         return None
     token = request.headers.get("X-CSRFToken") or request.form.get("csrf_token")
@@ -128,9 +139,10 @@ def inject_csrf_token():
 
 @bp.route("/")
 def home():
-    verified = Item.query.filter_by(status="active").count()
-    matched = Item.query.filter_by(status="matched").count()
-    return render_template("index.html", verified_count=verified, total_items=verified + matched)
+    approved = Item.query.filter_by(status="approved").count()
+    resolved = Item.query.filter(Item.status.in_(("resolved", "matched"))).count()
+    recent_items = Item.query.filter_by(status="approved").order_by(Item.reported_date.desc()).limit(3).all()
+    return render_template("index.html", verified_count=approved, total_items=approved + resolved, recent_items=recent_items)
 
 
 @bp.route("/register", methods=["GET", "POST"])
@@ -189,7 +201,66 @@ def logout():
 
 @bp.route("/browse")
 def browse():
-    return render_template("browse.html", items=Item.query.filter_by(status="active").all())
+    page = request.args.get("page", default=1, type=int)
+    item_type = request.args.get("type", "").strip().lower()
+    category = request.args.get("category", "").strip()
+    location = request.args.get("location", "").strip()
+    search = request.args.get("q", "").strip()
+    if page is None or page < 1:
+        return _json_error("page must be a positive integer.", 400)
+    if item_type and item_type not in ITEM_TYPES:
+        return _json_error("type must be lost or found.", 400)
+    if len(category) > 50 or len(location) > 100 or len(search) > 100:
+        return _json_error("Search filters exceed the allowed length.", 400)
+    query = Item.query.filter_by(status="approved")
+    if item_type:
+        query = query.filter(Item.type == item_type)
+    if category:
+        query = query.filter(Item.category == category)
+    if location:
+        escaped = location.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.filter(Item.location.ilike(f"%{escaped}%", escape="\\"))
+    if search:
+        escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        query = query.filter(db.or_(Item.item_name.ilike(pattern, escape="\\"), Item.description.ilike(pattern, escape="\\")))
+    pagination = query.order_by(Item.reported_date.desc(), Item.id.desc()).paginate(page=page, per_page=12, error_out=False)
+    categories = [row[0] for row in db.session.query(Item.category).filter_by(status="approved").distinct().order_by(Item.category).all()]
+    return render_template("browse.html", items=pagination.items, pagination=pagination, categories=categories,
+                           filters={"q": search, "type": item_type, "category": category, "location": location})
+
+
+@bp.route("/dashboard")
+@login_required
+def user_dashboard():
+    user = get_user_by_email(session["user_email"])
+    items = Item.query.filter_by(user_id=user.id).order_by(Item.reported_date.desc(), Item.id.desc()).all()
+    return render_template("user_dashboard.html", items=items)
+
+
+@bp.route("/items/<int:item_id>")
+def item_detail(item_id):
+    item = db.session.get(Item, item_id)
+    if not item:
+        return _json_error("Item not found.", 404)
+    user = get_user_by_email(session.get("user_email", "")) if session.get("user_email") else None
+    if item.status != "approved" and not (user and (user.id == item.user_id or user.is_admin)):
+        return _json_error("Item not found.", 404)
+    return render_template("item_detail.html", item=item, can_manage=bool(user and user.id == item.user_id), is_admin=bool(user and user.is_admin))
+
+
+@bp.route("/items/<int:item_id>/image")
+def item_image(item_id):
+    item = db.session.get(Item, item_id)
+    if not item or not item.image:
+        abort(404)
+    user = get_user_by_email(session.get("user_email", "")) if session.get("user_email") else None
+    if item.status != "approved" and not (user and (item.user_id == user.id or user.is_admin)):
+        abort(404)
+    response = send_from_directory(current_app.config["UPLOAD_FOLDER"], item.image, conditional=True)
+    response.cache_control.private = True
+    response.cache_control.no_store = True
+    return response
 
 
 @bp.route("/report", methods=["GET", "POST"])
@@ -200,19 +271,24 @@ def report():
     data = request.form
     name, category, item_type = data.get("name", "").strip(), data.get("category", "").strip(), data.get("type", "").strip().lower()
     color, description, location = data.get("color", "").strip(), data.get("description", "").strip(), data.get("location", "").strip()
+    date_value = data.get("item_date", "").strip()
     if not name or not category or not description or not location:
         return _json_error("Name, category, location, and description are required.", 400)
     if len(name) > 100 or len(category) > 50 or len(color) > 50 or len(location) > 100 or len(description) > 10000:
         return _json_error("One or more item fields exceed the allowed length.", 400)
     if item_type not in ITEM_TYPES:
         return _json_error("Type must be lost or found.", 400)
+    try:
+        item_date = date.fromisoformat(date_value) if date_value else date.today()
+    except ValueError:
+        return _json_error("Enter a valid item date.", 400)
     image_filename = None
     try:
         if request.files.get("image") and request.files["image"].filename:
             image_filename = save_image(request.files["image"])
         user = get_user_by_email(session["user_email"])
         item = create_item(user_id=user.id, item_name=name, category=category, type=item_type, color=color,
-                           description=description, location=location, image=image_filename, status="pending")
+                           description=description, location=location, image=image_filename, status="pending", item_date=item_date)
     except ValueError as exc:
         if image_filename:
             (Path(current_app.config["UPLOAD_FOLDER"]) / image_filename).unlink(missing_ok=True)
@@ -226,25 +302,99 @@ def report():
     return jsonify(success=True, message="Item reported successfully! Awaiting admin verification.", item_id=item.id), 201
 
 
+@bp.route("/items/<int:item_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_item(item_id):
+    user = get_user_by_email(session["user_email"])
+    item = db.session.get(Item, item_id)
+    if not item or item.user_id != user.id:
+        return _json_error("Item not found.", 404)
+    if item.status not in {"pending", "rejected"}:
+        return _json_error("Only pending or rejected reports can be edited.", 400)
+    if request.method == "GET":
+        return render_template("report.html", item=item, edit_mode=True)
+    data = request.form
+    name, category, item_type = data.get("name", "").strip(), data.get("category", "").strip(), data.get("type", "").strip().lower()
+    color, description, location = data.get("color", "").strip(), data.get("description", "").strip(), data.get("location", "").strip()
+    if not name or not category or not description or not location:
+        return _json_error("Name, category, location, and description are required.", 400)
+    try:
+        item_date = date.fromisoformat(data.get("item_date", "").strip())
+    except ValueError:
+        return _json_error("Enter a valid item date.", 400)
+    image_filename = None
+    old_image = item.image
+    try:
+        upload = request.files.get("image")
+        if upload and upload.filename:
+            image_filename = save_image(upload)
+        updated = update_item(item.id, item_name=name, category=category, item_type=item_type,
+                              color=color, description=description, location=location,
+                              item_date=item_date, image=image_filename)
+    except ValueError as exc:
+        if image_filename:
+            _remove_upload(image_filename)
+        return _json_error(str(exc), 400)
+    except Exception:
+        db.session.rollback()
+        if image_filename:
+            _remove_upload(image_filename)
+        current_app.logger.exception("Item update failed")
+        return _json_error("Unable to update item report.", 500)
+    if image_filename and old_image and old_image != image_filename:
+        _remove_upload(old_image)
+    return jsonify(success=True, message="Item updated and returned to pending review." if updated.status == "pending" else "Item updated.", item_id=item_id)
+
+
+def _remove_upload(filename):
+    if Item.query.filter_by(image=filename).first():
+        return
+    upload_dir = Path(current_app.config["UPLOAD_FOLDER"]).resolve()
+    candidate = (upload_dir / filename).resolve()
+    if candidate.parent == upload_dir:
+        candidate.unlink(missing_ok=True)
+
+
+@bp.route("/items/<int:item_id>/delete", methods=["POST"])
+@login_required
+def delete_own_item(item_id):
+    user = get_user_by_email(session["user_email"])
+    item = db.session.get(Item, item_id)
+    if not item or item.user_id != user.id:
+        return _json_error("Item not found.", 404)
+    if item.status not in {"pending", "rejected"}:
+        return _json_error("Only pending or rejected reports can be deleted.", 400)
+    image = item.image
+    delete_item(item_id)
+    if image:
+        _remove_upload(image)
+    return redirect(url_for("main.user_dashboard"))
+
+
 @bp.route("/api/my-items")
 @login_required
 def my_items():
     user = get_user_by_email(session["user_email"])
     items = Item.query.filter_by(user_id=user.id).all()
     return jsonify(success=True, items=[{"id": i.id, "name": i.item_name, "category": i.category, "type": i.type,
-        "color": i.color, "description": i.description, "location": i.location, "image": i.image, "status": i.status} for i in items])
+        "color": i.color, "description": i.description, "location": i.location, "image": i.image,
+        "image_url": url_for("main.item_image", item_id=i.id) if i.image else None, "status": i.status,
+        "item_date": i.item_date.isoformat() if i.item_date else None} for i in items])
 
 
 @bp.route("/admin/dashboard")
 @admin_required
 def admin_dashboard():
-    pending, verified, matched = (Item.query.filter_by(status=s).count() for s in ("pending", "active", "matched"))
+    pending, verified, matched = (Item.query.filter_by(status=s).count() for s in ("pending", "approved", "matched"))
+    rejected = Item.query.filter_by(status="rejected").count()
+    resolved = Item.query.filter_by(status="resolved").count()
     total = MatchFeedback.query.count()
     accepted = MatchFeedback.query.filter_by(accepted=True).count()
     avg = db.session.query(db.func.avg(MatchFeedback.score)).scalar() or 0.0
     return render_template("admin_dashboard.html", pending=pending, verified=verified, matched=matched,
         total_feedback=total, accepted_feedback=accepted, rejected_feedback=total-accepted,
-        avg_feedback_score=round(avg, 2), accepted_rate=round(accepted/total*100, 2) if total else 0.0)
+        avg_feedback_score=round(avg, 2), accepted_rate=round(accepted/total*100, 2) if total else 0.0,
+        rejected=rejected, resolved=resolved)
 
 
 @bp.route("/api/admin/matches/<int:item_id>")
@@ -255,7 +405,8 @@ def get_matches(item_id):
         item = match["item"]
         owner = db.session.get(User, item.user_id)
         result.append({"item_id": item.id, "name": item.item_name, "category": item.category, "location": item.location,
-            "image": item.image, "similarity": match["combined_score"], "score": match["combined_score"],
+            "image": item.image, "image_url": url_for("main.item_image", item_id=item.id) if item.image else None,
+            "similarity": match["combined_score"], "score": match["combined_score"],
             "components": match["components"], "explanation": match["explanation"],
             "owner": {"name": owner.name if owner else None, "email": owner.email if owner else None}})
     return jsonify(success=True, item_id=item_id, matches=result)
@@ -275,8 +426,7 @@ def verify_item(item_id):
         return _json_error("Item not found", 404)
     if item.status != "pending":
         return _json_error("Only pending items can be verified.", 400)
-    item.status = "active"
-    db.session.commit()
+    update_status(item_id, "approved")
     return jsonify(success=True, message="Item verified and published.", item_id=item_id)
 
 
@@ -286,11 +436,22 @@ def reject_item(item_id):
     item = db.session.get(Item, item_id)
     if not item:
         return _json_error("Item not found", 404)
-    image = item.image
-    delete_item(item_id)
-    if image:
-        (Path(current_app.config["UPLOAD_FOLDER"]) / image).unlink(missing_ok=True)
-    return jsonify(success=True, message="Item rejected and removed.", item_id=item_id)
+    if item.status != "pending":
+        return _json_error("Only pending items can be rejected.", 400)
+    update_status(item_id, "rejected")
+    return jsonify(success=True, message="Item rejected.", item_id=item_id)
+
+
+@bp.route("/api/admin/resolve/<int:item_id>", methods=["POST"])
+@admin_required
+def resolve_item(item_id):
+    item = db.session.get(Item, item_id)
+    if not item:
+        return _json_error("Item not found.", 404)
+    if item.status not in {"approved", "matched"}:
+        return _json_error("Only approved or matched items can be resolved.", 400)
+    update_status(item_id, "resolved")
+    return jsonify(success=True, message="Item marked resolved.", item_id=item_id)
 
 
 @bp.route("/api/admin/confirm-match/<int:item_id>/<int:match_id>", methods=["POST"])
@@ -301,7 +462,7 @@ def confirm_match(item_id, match_id):
         return _json_error("One or both items not found.", 404)
     if item_a.id == item_b.id or {item_a.type, item_b.type} != ITEM_TYPES:
         return _json_error("A match must contain one lost item and one found item.", 400)
-    if item_a.status != "active" or item_b.status != "active":
+    if item_a.status != "approved" or item_b.status != "approved":
         return _json_error("Only verified items can be matched.", 400)
     item_a.status = item_b.status = "matched"
     db.session.commit()

@@ -1,31 +1,31 @@
 {% extends 'base.html' %}
-{% block title %}Report Item - Lost & Found{% endblock %}
+{% block title %}{{ 'Edit Item' if edit_mode else 'Report Item' }} - Lost & Found{% endblock %}
 {% block content %}
 <div class="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4">
     <div class="bg-white rounded-lg shadow-lg p-8 max-w-2xl w-full">
-        <h1 class="text-3xl font-bold text-indigo-600 mb-2 text-center">Report Item</h1>
+        <h1 class="text-3xl font-bold text-indigo-600 mb-2 text-center">{{ 'Edit Item Report' if edit_mode else 'Report Item' }}</h1>
         <p class="text-gray-600 mb-6 text-center">
             Help reunite items with their owners. Your report will be verified by our admin team.
         </p>
 
         <!-- Inline message -->
         <div id="formMessage" class="hidden mb-4 p-3 rounded text-sm font-semibold"></div>
-        <form id="reportForm" enctype="multipart/form-data" class="space-y-4">
+        <form id="reportForm" action="{{ url_for('main.edit_item', item_id=item.id) if edit_mode else url_for('main.report') }}" enctype="multipart/form-data" class="space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-gray-700 font-semibold mb-2">Type *</label>
                     <select name="type" required
                         class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600">
                         <option value="">Select Type</option>
-                        <option value="lost">Lost Item</option>
-                        <option value="found">Found Item</option>
+                        <option value="lost" {% if item and item.type == 'lost' %}selected{% endif %}>Lost Item</option>
+                        <option value="found" {% if item and item.type == 'found' %}selected{% endif %}>Found Item</option>
                     </select>
                 </div>
                 <div>
                     <label class="block text-gray-700 font-semibold mb-2">Item Name *</label>
                     <input type="text" name="name" required
                         class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600"
-                        placeholder="e.g. iPhone 14">
+                        placeholder="e.g. iPhone 14" value="{{ item.item_name if item else '' }}">
                 </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -34,34 +34,41 @@
                     <select name="category" required
                         class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600">
                         <option value="">Select Category</option>
-                        <option>Electronics</option>
-                        <option>Jewelry</option>
-                        <option>Documents</option>
-                        <option>Accessories</option>
-                        <option>Other</option>
+                        {% for category in ['Electronics', 'Jewelry', 'Documents', 'Accessories', 'Other'] %}
+                        <option value="{{ category }}" {% if item and item.category == category %}selected{% endif %}>{{ category }}</option>
+                        {% endfor %}
                     </select>
                 </div>
                 <div>
                     <label class="block text-gray-700 font-semibold mb-2">Color</label>
                     <input type="text" name="color"
                         class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600"
-                        placeholder="e.g. Black">
+                        placeholder="e.g. Black" value="{{ item.color if item else '' }}">
                 </div>
             </div>
             <div>
                 <label class="block text-gray-700 font-semibold mb-2">Location *</label>
                 <input type="text" name="location" required
                     class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600"
-                    placeholder="Where was it lost or found?">
+                    placeholder="Where was it lost or found?" value="{{ item.location if item else '' }}">
+            </div>
+            <div>
+                <label class="block text-gray-700 font-semibold mb-2">Date lost or found *</label>
+                <input type="date" name="item_date" required value="{{ item.item_date.isoformat() if item and item.item_date else (item.reported_date.date().isoformat() if item and item.reported_date else '') }}"
+                    class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600">
             </div>
             <div>
                 <label class="block text-gray-700 font-semibold mb-2">Description *</label>
                 <textarea name="description" rows="5" required
                     class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600"
-                    placeholder="Provide identifying details"></textarea>
+                    placeholder="Provide identifying details">{{ item.description if item else '' }}</textarea>
             </div>
             <div>
                 <label class="block text-gray-700 font-semibold mb-2">Upload Photo (Optional)</label>
+                {% if edit_mode and item.image %}
+                    <img src="{{ url_for('main.item_image', item_id=item.id) }}" alt="Current image of {{ item.item_name }}" class="h-28 w-28 object-cover rounded mb-2">
+                    <p class="text-sm text-gray-500 mb-2">Choose a new image to replace this one.</p>
+                {% endif %}
                 <input type="file" id="itemImage" name="image" accept="image/*"
                     class="w-full border-2 border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:border-indigo-600">
                 <p class="text-sm text-gray-500 mt-1">Max size: 5MB</p>
@@ -69,7 +76,7 @@
             </div>
             <button id="submitBtn" type="submit"
                 class="w-full bg-indigo-600 text-white font-bold py-3 rounded-lg hover:bg-indigo-700 transition">
-                Submit Report
+                {{ 'Save Changes' if edit_mode else 'Submit Report' }}
             </button>
         </form>
     </div>
@@ -101,7 +108,7 @@ document.getElementById('reportForm').addEventListener('submit', function (e) {
     messageDiv.className = 'hidden mb-4 p-3 rounded text-sm font-semibold';
     submitBtn.disabled = true;
     submitBtn.textContent = 'Submitting...';
-    fetch('/report', {
+    fetch(this.action, {
         method: 'POST',
         body: formData
     })
@@ -112,7 +119,7 @@ document.getElementById('reportForm').addEventListener('submit', function (e) {
             messageDiv.classList.add('bg-green-100', 'text-green-700');
             messageDiv.textContent = data.message;
             setTimeout(() => {
-                window.location.href = '{{ url_for("main.home") }}';
+                window.location.href = '{{ url_for("main.user_dashboard") }}';
             }, 1500);
         } else {
             messageDiv.classList.add('bg-red-100', 'text-red-700');

@@ -17,7 +17,7 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set a long random `SECRET_KEY`. For production set `APP_ENV=production` and serve behind HTTPS; this makes a strong secret mandatory and enables secure session cookies by default. For local HTTP development, keep `SESSION_COOKIE_SECURE=false`. The default database is created at `instance/lost_found.db`; no database file is replaced or deleted by startup.
+Edit `.env` and set a long random `SECRET_KEY`. For production set `APP_ENV=production` and serve behind HTTPS; this makes a strong secret mandatory and enables secure session cookies by default. For local HTTP development, keep `SESSION_COOKIE_SECURE=false`. The default SQLite database path is `instance/lost_found.db`; startup does not create or replace the schema, so run the migration command below for a new installation.
 
 ## Database configuration
 
@@ -33,19 +33,28 @@ The application no longer calls `create_all()` on import. For a new database, ap
 flask --app app db upgrade
 ```
 
-For a pre-existing database, **back it up first**. If its schema is already exactly the schema represented by the initial migration, mark that baseline as applied without changing tables or records:
+For a pre-existing database, **back it up first**. If its schema exactly matches the initial migration (`b8fae49f501c`), mark only that baseline as applied, then apply later migrations:
 
 ```powershell
-flask --app app db stamp head
+flask --app app db stamp b8fae49f501c
+flask --app app db upgrade
 ```
 
-If the existing schema differs, do not stamp or run an upgrade blindly. Compare it with the migration, create a reviewed migration path, and test the upgrade on a copy of the database first. Future schema changes use `flask --app app db migrate -m "describe change"`, review the generated migration, then `flask --app app db upgrade`.
+If the existing schema differs, do not stamp or run an upgrade blindly. Compare it with the migrations, create a reviewed migration path, and test the upgrade on a copy of the database first. Step 2's migration adds `item_date` and changes existing `active` statuses to `approved`. Future schema changes use `flask --app app db migrate -m "describe change"`, review the generated migration, then `flask --app app db upgrade`.
 
 ## Start the application
 
 ```powershell
 flask --app app run
 ```
+
+## Core item workflows
+
+- `/register`, `/login`, and POST `/logout` provide the account session flow.
+- Signed-in users can open `/dashboard` to see their own reports. They can edit pending or rejected reports and delete only their own pending or rejected reports. Editing a rejected report sends it back to pending review.
+- Reports include lost/found type, category, description, location, item date, and an optional validated image.
+- Administrators approve or reject pending reports. Approved reports are public and searchable at `/browse`; pending, rejected, matched, and resolved reports are hidden from public search. Administrators can mark approved or matched items resolved.
+- Browse filters are applied in SQLAlchemy queries and paginated at 12 results per page.
 
 The embedding model is loaded on first embedding generation, not at import time. The first report that needs an embedding may take longer while the model initializes.
 

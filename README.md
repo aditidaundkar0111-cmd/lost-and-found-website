@@ -69,3 +69,9 @@ Tests use a temporary SQLite database and temporary upload directory. They do no
 ## AI recommendation factors
 
 The hybrid matcher combines item name, semantic text embedding, category, location, color, and image perceptual hash. Component weights are validated and normalized. The combined value is a similarity score, not a calibrated probability. No accuracy claim is made without a representative, reproducible evaluation.
+
+Each recommendation includes a concise explanation and structured per-signal details. Available factor scores of 70% or higher are described as matching evidence, positive scores below 70% as weak evidence, and zero scores as conflicting evidence; missing or invalid signals are marked unavailable. Per-signal weighted contributions use the effective normalized weights for the available factors and reconcile with the combined similarity score. These descriptions do not change the score or the recommendation threshold. Strong evidence still requires semantic similarity plus positive location or image similarity, consistent with the matching evidence gate.
+
+## Embedding maintenance
+
+Embeddings are not regenerated at startup. An authenticated administrator can explicitly run `POST /api/admin/embeddings/regenerate` with a CSRF token and optional JSON fields `batch_size` (1–500, default 100) and `after_item_id` (nonnegative integer, default 0). The endpoint processes items in ID order across all lifecycle statuses and returns aggregate progress without owner names, emails, or item descriptions. `total_eligible_items` counts all item rows; the other counters describe the current batch and the stored-profile state before regeneration. Use `next_after_item_id` to continue a batch. To retry failed items from a batch, repeat that batch's original `after_item_id`; successful rows are recognized as current and skipped. The operation changes only embedding rows, and an unsuccessful generation leaves the previous row intact.

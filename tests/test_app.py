@@ -1,5 +1,6 @@
 import io
 
+import numpy as np
 import pytest
 from PIL import Image
 from sqlalchemy import inspect
@@ -7,6 +8,7 @@ from sqlalchemy import inspect
 from database import db
 from models import Item, ItemEmbedding, MatchFeedback, User
 from services import matching_service
+from services.embedding_service import EMBEDDING_PROFILE, save_embedding
 from services.item_service import create_item, delete_item
 from werkzeug.security import generate_password_hash
 
@@ -33,6 +35,7 @@ def test_all_state_changing_routes_require_csrf(client):
         ("/items/1/edit", {"data": {}}), ("/items/1/delete", {}),
         ("/api/admin/verify/1", {}), ("/api/admin/reject/1", {}),
         ("/api/admin/confirm-match/1/2", {}), ("/api/admin/resolve/1", {}),
+        ("/api/admin/embeddings/regenerate", {"json": {}}),
         ("/api/admin/feedback", {"json": {}}),
     ]
     for path, kwargs in routes:
@@ -147,6 +150,113 @@ def test_item_embedding_transaction_rolls_back(app, monkeypatch):
         with pytest.raises(RuntimeError):
             create_item(user.id, "Phone", "Electronics", "lost", "Black", "Phone", "Library", None)
         assert Item.query.count() == 0
+
+
+def test_failed_embedding_generation_preserves_existing_embedding(app, monkeypatch):
+    with app.app_context():
+        user = User(name="Profile User", email="profile@example.edu", password="hash")
+        db.session.add(user)
+        db.session.flush()
+        item = Item(user_id=user.id, item_name="Wallet", category="Accessories", type="lost", status="approved")
+        db.session.add(item)
+        db.session.flush()
+        original_bytes = np.ones(384, dtype=np.float32).tobytes()
+        existing = ItemEmbedding(item_id=item.id, embedding=original_bytes, model_name=EMBEDDING_PROFILE)
+        db.session.add(existing)
+        db.session.commit()
+
+        monkeypatch.setattr("services.embedding_service.generate_embedding", lambda item: (_ for _ in ()).throw(RuntimeError("generation failed")))
+        with pytest.raises(RuntimeError):
+            save_embedding(item)
+
+        db.session.expire_all()
+        refreshed = ItemEmbedding.query.filter_by(item_id=item.id).one()
+        assert refreshed.embedding == original_bytes
+        assert refreshed.model_name == EMBEDDING_PROFILE
+
+
+@pytest.mark.parametrize(
+    ("current_type", "candidate_type"),
+    [("Lost", "Found"), ("LOST", "FOUND"), ("lost", "found"),
+     ("Lost", "FOUND"), ("LOST", "found"), ("lost", "Found")],
+)
+def test_admin_matching_api_preserves_response_and_confirms_mixed_case_types(
+    client, csrf, app, monkeypatch, current_type, candidate_type,
+):
+    monkeypatch.setattr("app.send_email", lambda *args, **kwargs: None)
+    with app.app_context():
+        admin = User(name="Matching Admin", email="matching-admin@example.edu", password=generate_password_hash("secure-password"), is_admin=True)
+        db.session.add(admin)
+        db.session.flush()
+        current = Item(
+            user_id=admin.id, item_name="Blue backpack", category="Bags", type=current_type,
+            color="Blue", location="North Library", status="approved",
+        )
+        candidate = Item(
+            user_id=admin.id, item_name="Blue backpack", category="Bags", type=candidate_type,
+            color="Blue", location="North Library", status="approved",
+        )
+        db.session.add_all([current, candidate])
+        db.session.flush()
+        vector = np.zeros(384, dtype=np.float32)
+        vector[0] = 1.0
+        db.session.add_all([
+            ItemEmbedding(item_id=current.id, embedding=vector.tobytes(), model_name=EMBEDDING_PROFILE),
+            ItemEmbedding(item_id=candidate.id, embedding=vector.tobytes(), model_name=EMBEDDING_PROFILE),
+        ])
+        current_id, candidate_id = current.id, candidate.id
+        db.session.commit()
+
+    login = client.post(
+        "/login",
+        json={"email": "matching-admin@example.edu", "password": "secure-password"},
+        headers={"X-CSRFToken": csrf},
+    )
+    assert login.status_code == 200
+
+    response = client.get(f"/api/admin/matches/{current_id}")
+    assert response.status_code == 200
+    match = response.json["matches"][0]
+    assert match["item_id"] == candidate_id
+    assert match["similarity"] == match["score"]
+    assert 0 <= match["similarity"] <= 100
+    assert set(match["components"]) == {"name", "semantic", "category", "location", "color", "image"}
+    assert all(isinstance(value, (int, float)) for value in match["components"].values())
+    assert isinstance(match["explanation"], list)
+    assert match["explanation_details"]["evidence_classification"] == match["evidence_classification"]
+    assert len(match["explanation_details"]["signals"]) == 6
+    assert "matching-admin@example.edu" not in match["explanation_details"]["summary"]
+    assert match["evidence_classification"] == "Strong evidence"
+
+    confirmed = client.post(
+        f"/api/admin/confirm-match/{current_id}/{candidate_id}",
+        headers={"X-CSRFToken": csrf},
+    )
+    assert confirmed.status_code == 200
+    with app.app_context():
+        assert db.session.get(Item, current_id).status == "matched"
+        assert db.session.get(Item, candidate_id).status == "matched"
+
+
+def test_new_embedding_uses_versioned_profile(app, monkeypatch):
+    with app.app_context():
+        user = User(name="New Profile User", email="new-profile@example.edu", password="hash")
+        db.session.add(user)
+        db.session.flush()
+        item = Item(user_id=user.id, item_name="Wallet", category="Accessories", type="lost", status="approved")
+        db.session.add(item)
+        db.session.flush()
+        monkeypatch.setattr("services.embedding_service.generate_embedding", lambda item: np.ones(384, dtype=np.float32))
+        save_embedding(item)
+        db.session.commit()
+        record = ItemEmbedding.query.filter_by(item_id=item.id).one()
+        assert record.model_name == EMBEDDING_PROFILE
+
+
+def test_admin_matching_component_template_labels_unavailable_signals():
+    template = (__import__("pathlib").Path(__file__).resolve().parents[1] / "templates" / "admin_items.html").read_text(encoding="utf-8")
+    assert "availability[key] === false ? `${key}: Unavailable`" in template
+    assert "`${key}: ${value}%`" in template
 
 
 def test_item_deletion_removes_dependent_rows(app):

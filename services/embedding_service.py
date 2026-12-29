@@ -4,6 +4,7 @@ from database import db
 from models import ItemEmbedding
 
 MODEL_NAME = "all-MiniLM-L6-v2"
+EMBEDDING_PROFILE = f"{MODEL_NAME}:text-v2"
 EMBEDDING_DIMENSION = 384
 _model = None
 
@@ -19,7 +20,7 @@ def get_model():
 def build_item_text(item):
     return (f"Item name: {item.item_name or ''}\nCategory: {item.category or ''}\n"
             f"Type: {item.type or ''}\nColor: {item.color or ''}\n"
-            f"Description: {item.description or ''}\nLocation: {item.location or ''}")
+            f"Description: {item.description or ''}")
 
 
 def generate_embedding(item):
@@ -34,11 +35,11 @@ def save_embedding(item):
     embedding = generate_embedding(item)
     record = ItemEmbedding.query.filter_by(item_id=item.id).first()
     if record is None:
-        record = ItemEmbedding(item_id=item.id, embedding=embedding.tobytes(), model_name=MODEL_NAME)
+        record = ItemEmbedding(item_id=item.id, embedding=embedding.tobytes(), model_name=EMBEDDING_PROFILE)
         db.session.add(record)
     else:
         record.embedding = embedding.tobytes()
-        record.model_name = MODEL_NAME
+        record.model_name = EMBEDDING_PROFILE
     if item.image:
         from pathlib import Path
         import imagehash

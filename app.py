@@ -21,6 +21,7 @@ from config import Config
 from database import db, migrate
 from models import Item, MatchFeedback, Report, User
 from services.email_service import send_email
+from services.embedding_maintenance_service import DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, regenerate_embeddings
 from services.item_service import create_item, delete_item, update_item, update_status
 from services.matching_service import find_matches
 from services.user_service import create_user, get_user_by_email
@@ -407,9 +408,33 @@ def get_matches(item_id):
         result.append({"item_id": item.id, "name": item.item_name, "category": item.category, "location": item.location,
             "image": item.image, "image_url": url_for("main.item_image", item_id=item.id) if item.image else None,
             "similarity": match["combined_score"], "score": match["combined_score"],
-            "components": match["components"], "explanation": match["explanation"],
+            "components": match["components"], "availability": match["availability"],
+            "missing_signals": match["missing_signals"],
+            "evidence_classification": match["evidence_classification"],
+            "explanation": match["explanation"], "explanation_details": match["explanation_details"],
             "owner": {"name": owner.name if owner else None, "email": owner.email if owner else None}})
     return jsonify(success=True, item_id=item_id, matches=result)
+
+
+@bp.route("/api/admin/embeddings/regenerate", methods=["POST"])
+@admin_required
+def regenerate_item_embeddings():
+    data = _json_object()
+    if data is None:
+        return _json_error("A JSON object is required.", 400)
+    if set(data) - {"batch_size", "after_item_id"}:
+        return _json_error("Only batch_size and after_item_id are accepted.", 400)
+    batch_size = data.get("batch_size", DEFAULT_BATCH_SIZE)
+    after_item_id = data.get("after_item_id", 0)
+    if type(batch_size) is not int or not 1 <= batch_size <= MAX_BATCH_SIZE:
+        return _json_error(f"batch_size must be an integer from 1 to {MAX_BATCH_SIZE}.", 400)
+    if type(after_item_id) is not int or after_item_id < 0:
+        return _json_error("after_item_id must be a nonnegative integer.", 400)
+    try:
+        progress = regenerate_embeddings(batch_size=batch_size, after_item_id=after_item_id)
+    except ValueError as exc:
+        return _json_error(str(exc), 400)
+    return jsonify(success=True, progress=progress)
 
 
 @bp.route("/admin/items")
@@ -460,7 +485,9 @@ def confirm_match(item_id, match_id):
     item_a, item_b = db.session.get(Item, item_id), db.session.get(Item, match_id)
     if not item_a or not item_b:
         return _json_error("One or both items not found.", 404)
-    if item_a.id == item_b.id or {item_a.type, item_b.type} != ITEM_TYPES:
+    item_a_type = (item_a.type or "").strip().casefold()
+    item_b_type = (item_b.type or "").strip().casefold()
+    if item_a.id == item_b.id or {item_a_type, item_b_type} != ITEM_TYPES:
         return _json_error("A match must contain one lost item and one found item.", 400)
     if item_a.status != "approved" or item_b.status != "approved":
         return _json_error("Only verified items can be matched.", 400)

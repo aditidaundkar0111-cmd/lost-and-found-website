@@ -213,16 +213,43 @@ function renderMatchModal(itemId, matches) {
         card.append(score);
         const components = document.createElement('p');
         components.className = 'mt-2 text-sm text-gray-700';
-        components.textContent = Object.entries(match.components || {}).map(([key, value]) => `${key}: ${value}%`).join(' · ');
+        const availability = match.availability || {};
+        components.textContent = Object.entries(match.components || {}).map(([key, value]) =>
+            availability[key] === false ? `${key}: Unavailable` : `${key}: ${value}%`
+        ).join(' · ');
         card.append(components);
-        const explanation = document.createElement('ul');
-        explanation.className = 'list-disc list-inside text-sm text-gray-700 mt-2';
-        (match.explanation || []).forEach(line => {
-            const li = document.createElement('li');
-            li.textContent = line;
-            explanation.append(li);
-        });
-        card.append(explanation);
+        if (match.evidence_classification) {
+            const evidence = document.createElement('p');
+            evidence.className = 'mt-1 text-sm font-medium text-gray-700';
+            evidence.textContent = match.evidence_classification;
+            card.append(evidence);
+        }
+        const explanationDetails = match.explanation_details;
+        if (explanationDetails && Array.isArray(explanationDetails.signals)) {
+            const summary = document.createElement('p');
+            summary.className = 'mt-2 text-sm text-gray-700';
+            summary.textContent = explanationDetails.summary || '';
+            card.append(summary);
+            const explanation = document.createElement('ul');
+            explanation.className = 'list-disc list-inside text-sm text-gray-700 mt-2';
+            explanationDetails.signals.forEach(signal => {
+                const li = document.createElement('li');
+                li.textContent = signal.availability === 'unavailable'
+                    ? `${signal.label}: unavailable.`
+                    : `${signal.label}: ${signal.assessment} evidence (${signal.score_percent}%), contribution ${signal.weighted_contribution_points} score points.`;
+                explanation.append(li);
+            });
+            card.append(explanation);
+        } else {
+            const explanation = document.createElement('ul');
+            explanation.className = 'list-disc list-inside text-sm text-gray-700 mt-2';
+            (match.explanation || []).forEach(line => {
+                const li = document.createElement('li');
+                li.textContent = line;
+                explanation.append(li);
+            });
+            card.append(explanation);
+        }
         const actions = document.createElement('div');
         actions.className = 'mt-4 flex gap-2';
         const confirm = document.createElement('button');

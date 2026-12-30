@@ -48,6 +48,10 @@
                 Login here
             </a>
         </p>
+        <p class="text-center text-gray-600 mt-3 text-sm">
+            Need another verification email?
+            <a href="{{ url_for('main.resend_verification') }}" class="text-indigo-600 font-bold hover:underline">Resend verification</a>
+        </p>
     </div>
 </div>
 
@@ -71,10 +75,10 @@ document.getElementById('registerForm').addEventListener('submit', function(e) {
         messageDiv.textContent = 'Passwords do not match';
         return;
     }
-    if (password.length < 6) {
+    if (password.length < 8) {
         messageDiv.classList.remove('hidden');
         messageDiv.classList.add('bg-red-100', 'text-red-700');
-        messageDiv.textContent = 'Password must be at least 6 characters';
+        messageDiv.textContent = 'Password must be at least 8 characters';
         return;
     }
 
@@ -83,7 +87,10 @@ document.getElementById('registerForm').addEventListener('submit', function(e) {
     submitBtn.textContent = 'Creating account...';
     fetch('/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+        },
         body: JSON.stringify({ name, email, password })
     })
     .then(res => res.json())
@@ -92,9 +99,8 @@ document.getElementById('registerForm').addEventListener('submit', function(e) {
         if (data.success) {
             messageDiv.classList.add('bg-green-100', 'text-green-700');
             messageDiv.textContent = data.message;
-            setTimeout(() => {
-                window.location.href = '{{ url_for("main.login") }}';
-            }, 1500);
+            submitBtn.textContent = 'Check your email';
+            submitBtn.disabled = true;
         } else {
             messageDiv.classList.add('bg-red-100', 'text-red-700');
             messageDiv.textContent = data.message;

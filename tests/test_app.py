@@ -31,6 +31,7 @@ def test_factory_does_not_create_or_migrate_tables(tmp_path):
 def test_all_state_changing_routes_require_csrf(client):
     routes = [
         ("/register", {"json": {}}), ("/login", {"json": {}}), ("/logout", {}),
+        ("/verify-email", {"data": {}}), ("/resend-verification", {"data": {}}),
         ("/report", {"data": {}}), ("/contact", {"json": {}}),
         ("/items/1/edit", {"data": {}}), ("/items/1/delete", {}),
         ("/api/admin/verify/1", {}), ("/api/admin/reject/1", {}),
@@ -52,7 +53,7 @@ def test_non_object_json_is_rejected(client, csrf):
 
 
 def test_registration_and_login(client, csrf, register_user):
-    assert register_user().status_code == 201
+    assert register_user().status_code == 202
     response = client.post("/login", json={"email": "user@example.edu", "password": "secure-password"}, headers={"X-CSRFToken": csrf})
     assert response.status_code == 200
     assert client.get("/api/my-items").status_code == 200
@@ -185,7 +186,7 @@ def test_admin_matching_api_preserves_response_and_confirms_mixed_case_types(
 ):
     monkeypatch.setattr("app.send_email", lambda *args, **kwargs: None)
     with app.app_context():
-        admin = User(name="Matching Admin", email="matching-admin@example.edu", password=generate_password_hash("secure-password"), is_admin=True)
+        admin = User(name="Matching Admin", email="matching-admin@example.edu", password=generate_password_hash("secure-password"), is_admin=True, email_verified=True)
         db.session.add(admin)
         db.session.flush()
         current = Item(

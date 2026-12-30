@@ -1,0 +1,7 @@
+{{ application_name }} potential match confirmed
+
+An administrator confirmed a potential match for your report {{ item_name }}. The related report is {{ other_item_name }}.
+
+View your report: {{ item_url }}
+
+Contact the Lost & Found team if you need help.

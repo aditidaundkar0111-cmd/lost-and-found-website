@@ -10,6 +10,8 @@ from database import db
 @pytest.fixture()
 def app(tmp_path, monkeypatch):
     monkeypatch.setattr("services.embedding_service.generate_embedding", lambda item: np.ones(384, dtype=np.float32))
+    monkeypatch.setattr("app.send_verification_email", lambda *args, **kwargs: True)
+    monkeypatch.setattr("services.notification_service.send_email", lambda *args, **kwargs: True)
     application = create_app({
         "TESTING": True,
         "SECRET_KEY": "test-only-secret-key",
@@ -45,7 +47,15 @@ def csrf(client):
 
 
 @pytest.fixture()
-def register_user(client, csrf):
+def register_user(client, csrf, app):
     def register(email="user@example.edu", name="Campus User", password="secure-password"):
-        return client.post("/register", json={"email": email, "name": name, "password": password}, headers={"X-CSRFToken": csrf})
+        response = client.post("/register", json={"email": email, "name": name, "password": password}, headers={"X-CSRFToken": csrf})
+        if response.status_code == 202:
+            from models import User
+            with app.app_context():
+                user = User.query.filter_by(email=email.strip().lower()).first()
+                if user is not None:
+                    user.email_verified = True
+                    db.session.commit()
+        return response
     return register

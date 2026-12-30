@@ -8,6 +8,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
 from pathlib import Path
+from flask import current_app
 
 env_path = Path(__file__).resolve().parent.parent / '.env'
 load_dotenv(dotenv_path=env_path, override=False)
@@ -55,7 +56,7 @@ def _safe_smtp_code(exc):
     return code if isinstance(code, int) and 100 <= code <= 599 else None
 
 
-def send_email(to_email, subject, message):
+def send_email(to_email, subject, message, *, text_message=None):
     if not EMAIL_ADDRESS or not EMAIL_PASSWORD:
         logger.error(
             "Email delivery unavailable: SMTP configuration incomplete "
@@ -66,11 +67,15 @@ def send_email(to_email, subject, message):
 
     stage = "message construction"
     try:
-        msg = MIMEMultipart()
+        msg = MIMEMultipart("alternative") if text_message is not None else MIMEMultipart()
         msg['From'] = EMAIL_ADDRESS
         msg['To'] = to_email
         msg['Subject'] = subject
-        msg.attach(MIMEText(message, 'html'))
+        if text_message is not None:
+            msg.attach(MIMEText(text_message, 'plain', 'utf-8'))
+            msg.attach(MIMEText(message, 'html', 'utf-8'))
+        else:
+            msg.attach(MIMEText(message, 'html'))
 
         stage = "connection"
         with smtplib.SMTP(host=SMTP_HOST, port=SMTP_PORT, timeout=10) as server:
@@ -109,3 +114,16 @@ def send_password_reset_email(to_email, reset_url, expiry_minutes=20):
         '<p>If you did not request this, you can ignore this message.</p>'
     )
     return send_email(to_email, 'Reset your Lost & Found password', body)
+
+
+def send_verification_email(to_email, verification_url, expiry_hours=24):
+    """Render and send a verification email through the shared Gmail SMTP path."""
+    context = {"verification_url": verification_url, "expiry_hours": int(expiry_hours)}
+    html_body = current_app.jinja_env.get_template("emails/verification.html").render(**context)
+    text_body = current_app.jinja_env.get_template("emails/verification.txt").render(**context)
+    return send_email(
+        to_email,
+        "Verify your Lost & Found account",
+        html_body,
+        text_message=text_body,
+    )

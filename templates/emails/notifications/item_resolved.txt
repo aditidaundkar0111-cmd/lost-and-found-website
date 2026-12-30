@@ -1,0 +1,5 @@
+{{ application_name }} report resolved
+
+Your report for {{ item_name }} was marked resolved by an administrator.
+
+View your report: {{ item_url }}

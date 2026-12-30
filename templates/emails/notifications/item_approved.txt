@@ -1,0 +1,5 @@
+{{ application_name }} report approved
+
+Your {{ item_type|lower }} report for {{ item_name }} was approved and is now available in Lost & Found.
+
+View your report: {{ item_url }}

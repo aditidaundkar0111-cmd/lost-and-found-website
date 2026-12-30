@@ -20,16 +20,31 @@ load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 from config import Config
 from database import db, migrate
 from models import Item, MatchFeedback, Report, User
-from services.email_service import send_email, send_password_reset_email
+from services.email_service import send_email, send_password_reset_email, send_verification_email
 from services.embedding_maintenance_service import DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, regenerate_embeddings
 from services.item_service import create_item, delete_item, update_item, update_status
 from services.matching_service import find_matches
+from services.notification_service import (
+    send_item_approved,
+    send_item_rejected,
+    send_item_resolved,
+    send_item_submission_received,
+    send_match_confirmed,
+)
 from services.password_reset_service import (
     RequestThrottle,
     create_reset_token,
     get_valid_reset_token,
     reset_user_password,
     utc_now_naive,
+)
+from services.email_verification_service import (
+    EmailAlreadyVerified,
+    RequestThrottle as VerificationRequestThrottle,
+    account_throttle_key,
+    create_verification_token,
+    invalidate_verification_token,
+    verify_email as consume_verification_token,
 )
 from services.user_service import create_user, get_user_by_email
 
@@ -38,6 +53,13 @@ ALLOWED_FORMATS = {"PNG": "png", "JPEG": "jpg", "GIF": "gif", "WEBP": "webp"}
 MAX_IMAGE_DIMENSION = 6000
 ITEM_TYPES = {"lost", "found"}
 ITEM_STATUSES = {"pending", "approved", "rejected", "resolved", "matched"}
+VERIFICATION_GENERIC_MESSAGE = (
+    "If registration is available for this address, verification instructions should arrive shortly. "
+    "If no email arrives, use resend verification. If you already registered and verified, try logging in."
+)
+VERIFICATION_RESEND_GENERIC_MESSAGE = (
+    "If an unverified account exists for that address, verification instructions will arrive shortly."
+)
 
 
 def _json_error(message, status):
@@ -171,13 +193,47 @@ def register():
     if len(password) < 8 or len(password) > 128:
         return _json_error("Password must be between 8 and 128 characters.", 400)
     if get_user_by_email(email):
-        return _json_error("Email already registered", 400)
+        return jsonify(success=True, message=VERIFICATION_GENERIC_MESSAGE, verification_required=True), 202
     try:
-        create_user(name=name, email=email, password=generate_password_hash(password))
-    except Exception:
+        user = create_user(
+            name=name,
+            email=email,
+            password=generate_password_hash(password),
+            email_verified=False,
+        )
+    except Exception as exc:
         db.session.rollback()
-        return _json_error("Unable to create account.", 400)
-    return jsonify(success=True, message="Registration successful!"), 201
+        current_app.logger.warning(
+            "Registration could not be completed.",
+            extra={"error_type": type(exc).__name__},
+        )
+        return jsonify(success=True, message=VERIFICATION_GENERIC_MESSAGE, verification_required=True), 202
+
+    user_id, recipient = user.id, user.email
+    db.session.rollback()
+    try:
+        raw_token, record = create_verification_token(
+            user_id,
+            ttl_hours=current_app.config["EMAIL_VERIFICATION_TOKEN_TTL_HOURS"],
+        )
+        verification_url = (
+            f"{current_app.config['APP_BASE_URL'].rstrip('/')}{url_for('main.verify_email')}#{raw_token}"
+        )
+        if not send_verification_email(
+            recipient,
+            verification_url,
+            expiry_hours=current_app.config["EMAIL_VERIFICATION_TOKEN_TTL_HOURS"],
+        ):
+            invalidate_verification_token(record)
+    except EmailAlreadyVerified:
+        pass
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.warning(
+            "Verification email could not be delivered.",
+            extra={"error_type": type(exc).__name__},
+        )
+    return jsonify(success=True, message=VERIFICATION_GENERIC_MESSAGE, verification_required=True), 202
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -194,6 +250,12 @@ def login():
     user = get_user_by_email(email) if email else None
     if not user or not check_password_hash(user.password, password):
         return _json_error("Invalid credentials", 401)
+    if not user.email_verified:
+        return jsonify(
+            success=False,
+            verification_required=True,
+            message="Please verify your email before logging in. You can request another verification email below.",
+        ), 403
     csrf = session.get("csrf_token") or secrets.token_urlsafe(32)
     session.clear()
     session["user_email"], session["user_name"], session["is_admin"] = user.email, user.name, user.is_admin
@@ -256,6 +318,105 @@ def forgot_password():
 
     response = current_app.make_response(render_template(
         "forgot_password.html", message=PASSWORD_RESET_GENERIC_MESSAGE
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@bp.route("/verify-email", methods=["GET", "POST"])
+def verify_email():
+    if request.method == "GET":
+        response = current_app.make_response(render_template(
+            "verification_status.html", state="pending"
+        ))
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    token = request.form.get("token", "")
+    try:
+        verified = consume_verification_token(token)
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.warning(
+            "Email verification could not be completed.",
+            extra={"error_type": type(exc).__name__},
+        )
+        response = current_app.make_response(render_template(
+            "verification_status.html", state="error"
+        ))
+        response.status_code = 500
+    else:
+        response = current_app.make_response(render_template(
+            "verification_status.html", state="success" if verified else "invalid"
+        ))
+        if not verified:
+            response.status_code = 400
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@bp.route("/resend-verification", methods=["GET", "POST"])
+def resend_verification():
+    if request.method == "GET":
+        return render_template("resend_verification.html")
+
+    message = VERIFICATION_RESEND_GENERIC_MESSAGE
+    ip_throttle = current_app.extensions["email_verification_ip_throttle"]
+    account_throttle = current_app.extensions["email_verification_account_throttle"]
+    if not ip_throttle.allow(
+        request.remote_addr,
+        current_app.config["EMAIL_VERIFICATION_IP_RATE_LIMIT"],
+        current_app.config["EMAIL_VERIFICATION_IP_RATE_WINDOW_SECONDS"],
+    ):
+        response = current_app.make_response(render_template(
+            "resend_verification.html", message=message, error=True
+        ))
+        response.status_code = 429
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    email = request.form.get("email", "")
+    email = email.strip().lower() if isinstance(email, str) and len(email) <= 120 else ""
+    account_key = account_throttle_key(email or "invalid-address")
+    account_allowed = account_throttle.allow(
+        account_key,
+        current_app.config["EMAIL_VERIFICATION_ACCOUNT_RATE_LIMIT"],
+        current_app.config["EMAIL_VERIFICATION_ACCOUNT_RATE_WINDOW_SECONDS"],
+    )
+    if account_allowed and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        user = get_user_by_email(email)
+        if user is not None and not user.email_verified:
+            user_id, recipient = user.id, user.email
+            db.session.rollback()
+            record = None
+            try:
+                raw_token, record = create_verification_token(
+                    user_id,
+                    ttl_hours=current_app.config["EMAIL_VERIFICATION_TOKEN_TTL_HOURS"],
+                )
+                verification_url = (
+                    f"{current_app.config['APP_BASE_URL'].rstrip('/')}{url_for('main.verify_email')}#{raw_token}"
+                )
+                if not send_verification_email(
+                    recipient,
+                    verification_url,
+                    expiry_hours=current_app.config["EMAIL_VERIFICATION_TOKEN_TTL_HOURS"],
+                ):
+                    invalidate_verification_token(record)
+            except EmailAlreadyVerified:
+                pass
+            except Exception as exc:
+                db.session.rollback()
+                current_app.logger.warning(
+                    "Verification email could not be delivered.",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+    response = current_app.make_response(render_template(
+        "resend_verification.html", message=message
     ))
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -452,6 +613,7 @@ def report():
             (Path(current_app.config["UPLOAD_FOLDER"]) / image_filename).unlink(missing_ok=True)
         current_app.logger.exception("Item report creation failed")
         return _json_error("Unable to save item report.", 500)
+    send_item_submission_received(user, item)
     return jsonify(success=True, message="Item reported successfully! Awaiting admin verification.", item_id=item.id), 201
 
 
@@ -603,7 +765,9 @@ def verify_item(item_id):
         return _json_error("Item not found", 404)
     if item.status != "pending":
         return _json_error("Only pending items can be verified.", 400)
-    update_status(item_id, "approved")
+    item = update_status(item_id, "approved")
+    owner = db.session.get(User, item.user_id)
+    send_item_approved(owner, item)
     return jsonify(success=True, message="Item verified and published.", item_id=item_id)
 
 
@@ -615,7 +779,9 @@ def reject_item(item_id):
         return _json_error("Item not found", 404)
     if item.status != "pending":
         return _json_error("Only pending items can be rejected.", 400)
-    update_status(item_id, "rejected")
+    item = update_status(item_id, "rejected")
+    owner = db.session.get(User, item.user_id)
+    send_item_rejected(owner, item)
     return jsonify(success=True, message="Item rejected.", item_id=item_id)
 
 
@@ -627,7 +793,9 @@ def resolve_item(item_id):
         return _json_error("Item not found.", 404)
     if item.status not in {"approved", "matched"}:
         return _json_error("Only approved or matched items can be resolved.", 400)
-    update_status(item_id, "resolved")
+    item = update_status(item_id, "resolved")
+    owner = db.session.get(User, item.user_id)
+    send_item_resolved(owner, item)
     return jsonify(success=True, message="Item marked resolved.", item_id=item_id)
 
 
@@ -645,16 +813,10 @@ def confirm_match(item_id, match_id):
         return _json_error("Only verified items can be matched.", 400)
     item_a.status = item_b.status = "matched"
     db.session.commit()
-    try:
-        user_a, user_b = db.session.get(User, item_a.user_id), db.session.get(User, item_b.user_id)
-        def message(user, own, other):
-            return (f"<h2>Possible Match Found</h2><p>Hi {escape(user.name if user else 'User')},</p>"
-                f"<p>We found a potential match for <strong>{escape(own.item_name)}</strong>.</p>"
-                f"<p>Matched with: <strong>{escape(other.item_name)}</strong> (Location: {escape(other.location or '')})</p>")
-        if user_a and user_a.email: send_email(user_a.email, "We found a possible match for your item", message(user_a, item_a, item_b))
-        if user_b and user_b.email: send_email(user_b.email, "We found a possible match for your item", message(user_b, item_b, item_a))
-    except Exception:
-        current_app.logger.exception("Match notification failed")
+    user_a, user_b = db.session.get(User, item_a.user_id), db.session.get(User, item_b.user_id)
+    send_match_confirmed(user_a, item_a, item_b)
+    if user_b is None or user_a is None or user_b.id != user_a.id:
+        send_match_confirmed(user_b, item_b, item_a)
     return jsonify(success=True, message="Match confirmed and notification attempted.", item_id=item_id, match_id=match_id)
 
 
@@ -709,6 +871,8 @@ def create_app(test_config=None):
     db.init_app(app)
     migrate.init_app(app, db)
     app.extensions["password_reset_throttle"] = RequestThrottle()
+    app.extensions["email_verification_ip_throttle"] = VerificationRequestThrottle()
+    app.extensions["email_verification_account_throttle"] = VerificationRequestThrottle()
     app.register_blueprint(bp)
     return app
 

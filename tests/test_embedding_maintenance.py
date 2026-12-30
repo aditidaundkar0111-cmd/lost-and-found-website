@@ -180,7 +180,7 @@ def test_regeneration_api_requires_admin_and_validates_parameters(client, csrf, 
     anonymous_token = re.search(rb'name="csrf-token" content="([^"]+)"', login_page.data).group(1).decode()
     assert anonymous.post(path, json={}, headers={"X-CSRFToken": anonymous_token}).status_code == 401
 
-    assert register_user().status_code == 201
+    assert register_user().status_code == 202
     assert client.post("/login", json={"email": "user@example.edu", "password": "secure-password"}, headers=headers).status_code == 200
     assert client.post(path, json={}, headers=headers).status_code == 403
     client.post("/logout", headers=headers)
@@ -188,7 +188,7 @@ def test_regeneration_api_requires_admin_and_validates_parameters(client, csrf, 
     headers["X-CSRFToken"] = re.search(rb'name="csrf-token" content="([^"]+)"', refreshed_login_page.data).group(1).decode()
 
     with app.app_context():
-        admin = User(name="Maintenance Admin", email="maintenance-admin@example.edu", password=generate_password_hash("secure-password"), is_admin=True)
+        admin = User(name="Maintenance Admin", email="maintenance-admin@example.edu", password=generate_password_hash("secure-password"), is_admin=True, email_verified=True)
         db.session.add(admin)
         db.session.flush()
         db.session.add(Item(user_id=admin.id, item_name="Report to maintain", category="Accessories", type="lost", status="pending"))

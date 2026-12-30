@@ -1,0 +1,7 @@
+{{ application_name }} report received
+
+We received your {{ item_type|lower }} report for {{ item_name }}. It is pending administrator review.
+
+View your report: {{ item_url }}
+
+If you did not submit this report, contact the Lost & Found team.

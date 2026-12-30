@@ -56,7 +56,17 @@ The forgot-password endpoint returns the same generic response for registered an
 
 For local testing, leave SMTP unset and monkeypatch the email sender in tests; the test suite does this and uses temporary SQLite databases. To enable real delivery locally, sign in to the sending Google account, enable 2-Step Verification under Google Account Security, open App passwords, create an app password, and put that value in `EMAIL_PASSWORD` in the ignored `.env` file. Google may hide the App passwords option for managed accounts or accounts using security keys only. Never put credentials or reset links in source control or logs.
 
-The password-reset schema is introduced by migration `e5a7c9d31f42`. Review and apply migrations using the normal database-change procedure when ready; application startup does not run it automatically.
+The password-reset schema is introduced by migration `e5a7c9d31f42`. Email verification is introduced by migration `f42bd67e901a`; it backfills existing users as verified and adds separate verification-token storage. Review and apply migrations using the normal database-change procedure when ready; application startup does not run them automatically.
+
+## Email verification
+
+New registrations remain unverified until they use the one-time verification link sent to their email. The link expires after 24 hours. Verification is submitted by a CSRF-protected POST; opening the email link alone does not consume the token. Only the SHA-256 token hash is stored. Existing users are backfilled as verified by migration `f42bd67e901a`, so the new login restriction does not lock out existing accounts. Unverified users can request another link at `/resend-verification`; unknown, already verified, and eligible addresses receive the same response. Resends are limited to five requests per IP per 15 minutes and three requests per account per hour in each application process. Deployments with multiple workers or instances should enforce shared throttling at the proxy or use a shared rate-limit store.
+
+Verification uses the existing Gmail SMTP service and the same `EMAIL_ADDRESS` / `EMAIL_PASSWORD` environment settings described above. Delivery failures leave the account unverified; users can use the resend form later. SMTP delivery is synchronous. The visible response is generic, but differing delivery time can still reveal whether an address was eligible. Do not treat this as timing-safe account-enumeration protection. A production deployment requiring timing protection should enqueue all requests through a durable outbox/worker and return uniformly before doing account lookup or SMTP work. No in-process thread queue is used because it could lose mail on process restart. No new email provider or SMTP connection implementation is used.
+
+## Workflow email notifications
+
+The existing Gmail service sends HTML and plain-text notifications after item reports are committed: submission receipts go to the reporter, approval/rejection/resolution messages go to the affected report owner, and match messages go to both owners only after an administrator confirms the match. AI recommendations alone do not send email. Resolution notifies only the owner of the specific report the administrator resolved; there is no persistent confirmed-pair relationship to claim the other matched report also changed. Unverified account addresses are not used for workflow notifications. Delivery is synchronous and does not roll back committed item state. Failures are logged with a safe event category only; there is no durable retry queue. Synchronous SMTP may delay a request; a future outbox and worker would be needed for durable retries and more uniform timing.
 
 ## Core item workflows
 

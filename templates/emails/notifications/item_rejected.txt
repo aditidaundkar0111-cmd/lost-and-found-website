@@ -1,0 +1,5 @@
+{{ application_name }} report update
+
+Your {{ item_type|lower }} report for {{ item_name }} was not approved at this time. You can review the report and submit an updated version if appropriate.
+
+Review your report: {{ item_url }}

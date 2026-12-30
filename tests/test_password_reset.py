@@ -19,7 +19,7 @@ from tools import smtp_diagnostic
 
 def _add_user(app, email="reset-user@example.edu", password="original-password"):
     with app.app_context():
-        user = User(name="Reset User", email=email, password=generate_password_hash(password))
+        user = User(name="Reset User", email=email, password=generate_password_hash(password), email_verified=True)
         db.session.add(user)
         db.session.commit()
         return user.id

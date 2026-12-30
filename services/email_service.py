@@ -1,6 +1,9 @@
 import os
 import smtplib
 import logging
+import socket
+import ssl
+from html import escape
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from dotenv import load_dotenv
@@ -11,13 +14,57 @@ load_dotenv(dotenv_path=env_path, override=False)
 
 EMAIL_ADDRESS = os.getenv('EMAIL_ADDRESS')
 EMAIL_PASSWORD = os.getenv('EMAIL_PASSWORD')
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = 587
 logger = logging.getLogger(__name__)
+
+
+def _safe_smtp_description(exc):
+    """Return a fixed, non-sensitive diagnostic category for an SMTP exception."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "Gmail rejected SMTP authentication; verify the account and App Password."
+    if isinstance(exc, ssl.SSLError):
+        return "TLS negotiation failed."
+    if isinstance(exc, socket.gaierror):
+        return "DNS resolution for the SMTP server failed."
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "The SMTP operation timed out."
+    if isinstance(exc, smtplib.SMTPConnectError):
+        return "The SMTP server rejected the connection."
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return "The SMTP server disconnected unexpectedly."
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "The SMTP server rejected the recipient."
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return "The SMTP server rejected the configured sender."
+    if isinstance(exc, smtplib.SMTPHeloError):
+        return "The SMTP server rejected the EHLO greeting."
+    if isinstance(exc, smtplib.SMTPDataError):
+        return "The SMTP server rejected the message data."
+    if isinstance(exc, ValueError):
+        return "TLS setup rejected the SSL context or socket state."
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return "The SMTP server returned an error response."
+    if isinstance(exc, OSError):
+        return "The SMTP network connection failed."
+    return "The SMTP operation failed."
+
+
+def _safe_smtp_code(exc):
+    code = getattr(exc, "smtp_code", None)
+    return code if isinstance(code, int) and 100 <= code <= 599 else None
+
 
 def send_email(to_email, subject, message):
     if not EMAIL_ADDRESS or not EMAIL_PASSWORD:
-        logger.info('Email credentials are not configured; skipping delivery.')
+        logger.error(
+            "Email delivery unavailable: SMTP configuration incomplete "
+            "(email_address_configured=%s, email_password_configured=%s).",
+            bool(EMAIL_ADDRESS), bool(EMAIL_PASSWORD),
+        )
         return False
 
+    stage = "message construction"
     try:
         msg = MIMEMultipart()
         msg['From'] = EMAIL_ADDRESS
@@ -25,13 +72,40 @@ def send_email(to_email, subject, message):
         msg['Subject'] = subject
         msg.attach(MIMEText(message, 'html'))
 
-        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=10)
-        server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
-        server.send_message(msg)
-        server.quit()
+        stage = "connection"
+        with smtplib.SMTP(host=SMTP_HOST, port=SMTP_PORT, timeout=10) as server:
+            stage = "EHLO"
+            server.ehlo()
+            stage = "SSL context construction"
+            tls_context = ssl.create_default_context()
+            stage = "STARTTLS negotiation"
+            server.starttls(context=tls_context)
+            stage = "EHLO after STARTTLS"
+            server.ehlo()
+            stage = "authentication"
+            server.login(EMAIL_ADDRESS, EMAIL_PASSWORD)
+            stage = "message sending"
+            server.send_message(msg)
 
         logger.info('Email delivery completed.')
         return True
-    except Exception:
-        logger.exception('Email delivery failed.')
+    except Exception as exc:
+        logger.error(
+            "Email delivery failed: stage=%s exception=%s smtp_code=%s description=%s",
+            stage,
+            type(exc).__name__,
+            _safe_smtp_code(exc),
+            _safe_smtp_description(exc),
+        )
         return False
+
+
+def send_password_reset_email(to_email, reset_url, expiry_minutes=20):
+    safe_url = escape(reset_url, quote=True)
+    body = (
+        '<h2>Reset your password</h2>'
+        f'<p>Use this link to choose a new password. It expires in {int(expiry_minutes)} minutes.</p>'
+        f'<p><a href="{safe_url}">Reset password</a></p>'
+        '<p>If you did not request this, you can ignore this message.</p>'
+    )
+    return send_email(to_email, 'Reset your Lost & Found password', body)

@@ -13,6 +13,7 @@ class User(db.Model):
         nullable=False
     )
 
+
     email = db.Column(
         db.String(120),
         unique=True,
@@ -35,6 +36,21 @@ class User(db.Model):
         db.DateTime,
         default=datetime.utcnow
     )
+
+
+class PasswordResetToken(db.Model):
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (Index("ix_password_reset_tokens_user_id", "user_id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship("User", backref=db.backref("password_reset_tokens", lazy=True))
 
 
 class Item(db.Model):

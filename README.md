@@ -48,6 +48,16 @@ If the existing schema differs, do not stamp or run an upgrade blindly. Compare 
 flask --app app run
 ```
 
+## Password reset email
+
+Password-reset links are built from `APP_BASE_URL`. Use `http://127.0.0.1:5000` for local development and the public HTTPS origin for production. Configure Gmail SMTP in `.env` with `EMAIL_ADDRESS` and `EMAIL_PASSWORD`. `EMAIL_PASSWORD` must be a Gmail App Password created for an account with 2-Step Verification enabled; do not use or commit the normal Gmail account password. SMTP uses `smtp.gmail.com:587` with STARTTLS. If credentials are absent or SMTP fails, the application does not claim email delivery and does not leave the newly generated reset token active.
+
+The forgot-password endpoint returns the same generic response for registered and unknown addresses. Reset tokens are random, expire after 20 minutes, are stored only as SHA-256 hashes, and can be used once. Previous unused links are invalidated when another reset is requested. Tokens are placed in the email URL fragment, which is not sent in HTTP requests or ordinary access logs; the reset page moves it to the CSRF-protected POST body and removes it from the address bar. Requests are limited to five per client IP in a 15-minute window per application process. For multi-worker or multi-instance production deployments, enforce a shared rate limit at the reverse proxy or use a shared rate-limit store. Serve reset pages over HTTPS in production; their responses are marked `no-store` and `no-referrer`.
+
+For local testing, leave SMTP unset and monkeypatch the email sender in tests; the test suite does this and uses temporary SQLite databases. To enable real delivery locally, sign in to the sending Google account, enable 2-Step Verification under Google Account Security, open App passwords, create an app password, and put that value in `EMAIL_PASSWORD` in the ignored `.env` file. Google may hide the App passwords option for managed accounts or accounts using security keys only. Never put credentials or reset links in source control or logs.
+
+The password-reset schema is introduced by migration `e5a7c9d31f42`. Review and apply migrations using the normal database-change procedure when ready; application startup does not run it automatically.
+
 ## Core item workflows
 
 - `/register`, `/login`, and POST `/logout` provide the account session flow.

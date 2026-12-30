@@ -15,6 +15,7 @@ def app(tmp_path, monkeypatch):
         "SECRET_KEY": "test-only-secret-key",
         "SQLALCHEMY_DATABASE_URI": f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
         "UPLOAD_FOLDER": str(tmp_path / "uploads"),
+        "APP_BASE_URL": "https://test.example.edu",
         "MAX_IMAGE_PIXELS": 2_000_000,
         "SESSION_COOKIE_SECURE": False,
     })

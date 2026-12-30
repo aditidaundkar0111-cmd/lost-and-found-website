@@ -20,10 +20,17 @@ load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
 from config import Config
 from database import db, migrate
 from models import Item, MatchFeedback, Report, User
-from services.email_service import send_email
+from services.email_service import send_email, send_password_reset_email
 from services.embedding_maintenance_service import DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE, regenerate_embeddings
 from services.item_service import create_item, delete_item, update_item, update_status
 from services.matching_service import find_matches
+from services.password_reset_service import (
+    RequestThrottle,
+    create_reset_token,
+    get_valid_reset_token,
+    reset_user_password,
+    utc_now_naive,
+)
 from services.user_service import create_user, get_user_by_email
 
 bp = Blueprint("main", __name__)
@@ -192,6 +199,151 @@ def login():
     session["user_email"], session["user_name"], session["is_admin"] = user.email, user.name, user.is_admin
     session["csrf_token"] = csrf
     return jsonify(success=True, message="Login successful!"), 200
+
+
+PASSWORD_RESET_GENERIC_MESSAGE = (
+    "If an account exists for that email, and email delivery is available, "
+    "password reset instructions will arrive shortly."
+)
+
+
+@bp.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "GET":
+        return render_template("forgot_password.html")
+
+    throttle = current_app.extensions["password_reset_throttle"]
+    if not throttle.allow(
+        request.remote_addr,
+        current_app.config["PASSWORD_RESET_RATE_LIMIT"],
+        current_app.config["PASSWORD_RESET_RATE_WINDOW_SECONDS"],
+    ):
+        return render_template(
+            "forgot_password.html",
+            message="Too many password reset requests. Please try again later.",
+            error=True,
+        ), 429
+
+    email = request.form.get("email", "")
+    if not isinstance(email, str):
+        email = ""
+    email = email.strip().lower()
+    if len(email) <= 120 and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        user = get_user_by_email(email)
+        if user is not None:
+            record = None
+            try:
+                raw_token, record = create_reset_token(
+                    user.id,
+                    ttl_minutes=current_app.config["PASSWORD_RESET_TOKEN_TTL_MINUTES"],
+                )
+                base_url = current_app.config["APP_BASE_URL"].rstrip("/")
+                reset_path = url_for("main.reset_password")
+                delivered = send_password_reset_email(
+                    user.email,
+                    f"{base_url}{reset_path}#{raw_token}",
+                    expiry_minutes=current_app.config["PASSWORD_RESET_TOKEN_TTL_MINUTES"],
+                )
+                if not delivered:
+                    record.invalidated_at = utc_now_naive()
+                    db.session.commit()
+            except Exception as exc:
+                db.session.rollback()
+                current_app.logger.warning(
+                    "Password reset request could not be completed.",
+                    extra={"error_type": type(exc).__name__},
+                )
+
+    response = current_app.make_response(render_template(
+        "forgot_password.html", message=PASSWORD_RESET_GENERIC_MESSAGE
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@bp.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    if request.method == "GET":
+        response = current_app.make_response(render_template(
+            "reset_password.html", valid_token=True
+        ))
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    token = request.form.get("token", "")
+    record = get_valid_reset_token(token)
+    if record is None:
+        response = current_app.make_response(render_template(
+            "reset_password.html",
+            valid_token=False,
+            message="This password reset link is invalid, expired, or already used. Request a new link to continue.",
+            error=True,
+        ))
+        response.status_code = 400
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    password = request.form.get("password", "")
+    confirmation = request.form.get("confirm_password", "")
+    if not isinstance(password, str) or not isinstance(confirmation, str):
+        response = current_app.make_response(render_template("reset_password.html", valid_token=True, token=token,
+                                       message="Enter a valid password and confirmation.", error=True))
+        response.status_code = 400
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    if len(password) < 8 or len(password) > 128:
+        response = current_app.make_response(render_template("reset_password.html", valid_token=True, token=token,
+                                       message="Password must be between 8 and 128 characters.", error=True))
+        response.status_code = 400
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    if password != confirmation:
+        response = current_app.make_response(render_template("reset_password.html", valid_token=True, token=token,
+                                       message="The passwords do not match.", error=True))
+        response.status_code = 400
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    try:
+        if not reset_user_password(token, password):
+            response = current_app.make_response(render_template(
+                "reset_password.html", valid_token=False,
+                message="This password reset link is invalid, expired, or already used. Request a new link to continue.",
+                error=True,
+            ))
+            response.status_code = 400
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            return response
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.warning(
+            "Password reset could not be completed.",
+            extra={"error_type": type(exc).__name__},
+        )
+        response = current_app.make_response(render_template(
+            "reset_password.html", valid_token=False,
+            message="We could not reset your password right now. Please request a new link later.",
+            error=True,
+        ))
+        response.status_code = 500
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    response = current_app.make_response(render_template(
+        "reset_password.html", valid_token=False,
+        message="Password reset successful. You can now log in with your new password.",
+        success=True,
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @bp.route("/logout", methods=["POST"])
@@ -556,6 +708,7 @@ def create_app(test_config=None):
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     db.init_app(app)
     migrate.init_app(app, db)
+    app.extensions["password_reset_throttle"] = RequestThrottle()
     app.register_blueprint(bp)
     return app
 

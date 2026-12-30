@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 from sqlalchemy.engine import URL
 
 
@@ -19,6 +20,10 @@ class Config:
     MAX_IMAGE_PIXELS = 20_000_000
     UPLOAD_FOLDER = str(BASE_DIR / "static" / "uploads")
     SQLALCHEMY_ENGINE_OPTIONS = {}
+    APP_BASE_URL = os.getenv("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
+    PASSWORD_RESET_TOKEN_TTL_MINUTES = 20
+    PASSWORD_RESET_RATE_LIMIT = 5
+    PASSWORD_RESET_RATE_WINDOW_SECONDS = 900
 
     @classmethod
     def from_environment(cls):
@@ -46,6 +51,14 @@ class Config:
         production = (os.getenv("APP_ENV", "").lower() == "production"
                       or os.getenv("FLASK_ENV", "").lower() == "production"
                       or os.getenv("FLASK_DEBUG", "").lower() in {"0", "false"})
+        base_url = os.getenv("APP_BASE_URL", "http://127.0.0.1:5000").rstrip("/")
+        parsed_base_url = urlparse(base_url)
+        if (parsed_base_url.scheme not in {"http", "https"} or not parsed_base_url.netloc
+                or parsed_base_url.path or parsed_base_url.query or parsed_base_url.fragment):
+            raise RuntimeError("APP_BASE_URL must be an HTTP or HTTPS origin without a path.")
+        if production and parsed_base_url.scheme != "https":
+            raise RuntimeError("APP_BASE_URL must use HTTPS in production.")
+        cls.APP_BASE_URL = base_url
         secret = os.getenv("SECRET_KEY")
         if production and (not secret or len(secret) < 32 or secret in {"dev_secret", "local-development-only-change-me", "your_secret_key_here"}):
             raise RuntimeError("SECRET_KEY must contain at least 32 characters in production.")
